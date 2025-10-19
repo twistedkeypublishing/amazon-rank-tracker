@@ -1,15 +1,101 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { insertKeywordSchema } from "@shared/schema";
+import { scrapeAmazonRank } from "./scraper";
+import { z } from "zod";
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  
+  app.get("/api/keywords", async (_req, res) => {
+    try {
+      const keywords = await storage.getAllKeywords();
+      res.json(keywords);
+    } catch (error) {
+      console.error("Error fetching keywords:", error);
+      res.status(500).json({ message: "Failed to fetch keywords" });
+    }
+  });
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  app.post("/api/keywords", async (req, res) => {
+    try {
+      const validatedData = insertKeywordSchema.parse(req.body);
+      const keyword = await storage.createKeyword(validatedData);
+      res.status(201).json(keyword);
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        res.status(400).json({ message: "Invalid input", errors: error.errors });
+      } else {
+        console.error("Error creating keyword:", error);
+        res.status(500).json({ message: "Failed to create keyword" });
+      }
+    }
+  });
+
+  app.delete("/api/keywords/:id", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const deleted = await storage.deleteKeyword(id);
+      
+      if (!deleted) {
+        res.status(404).json({ message: "Keyword not found" });
+        return;
+      }
+      
+      res.status(200).json({ message: "Keyword deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting keyword:", error);
+      res.status(500).json({ message: "Failed to delete keyword" });
+    }
+  });
+
+  app.post("/api/keywords/:id/check", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const keyword = await storage.getKeyword(id);
+      
+      if (!keyword) {
+        res.status(404).json({ message: "Keyword not found" });
+        return;
+      }
+
+      const { rank, productTitle } = await scrapeAmazonRank(
+        keyword.keyword,
+        keyword.asin
+      );
+
+      const updated = await storage.updateKeyword(id, {
+        previousRank: keyword.currentRank,
+        currentRank: rank,
+        productTitle: productTitle || keyword.productTitle,
+        lastChecked: new Date(),
+      });
+
+      if (rank !== null) {
+        await storage.addRankHistory({
+          keywordId: id,
+          rank,
+        });
+      }
+
+      res.json(updated);
+    } catch (error) {
+      console.error("Error checking rank:", error);
+      res.status(500).json({ message: "Failed to check rank" });
+    }
+  });
+
+  app.get("/api/rank-history/:keywordId", async (req, res) => {
+    try {
+      const { keywordId } = req.params;
+      const history = await storage.getRankHistory(keywordId);
+      res.json(history);
+    } catch (error) {
+      console.error("Error fetching rank history:", error);
+      res.status(500).json({ message: "Failed to fetch rank history" });
+    }
+  });
 
   const httpServer = createServer(app);
-
   return httpServer;
 }
