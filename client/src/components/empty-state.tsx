@@ -1,6 +1,7 @@
 import { Target } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { AddKeywordDialog } from "./add-keyword-dialog";
+import { BulkImportDialog } from "./bulk-import-dialog";
 
 export function EmptyState() {
   return (
@@ -11,9 +12,12 @@ export function EmptyState() {
         </div>
         <h3 className="text-lg font-semibold mb-2">No keywords tracked yet</h3>
         <p className="text-muted-foreground text-center mb-6 max-w-md">
-          Start tracking your Amazon product rankings by adding your first keyword and ASIN combination.
+          Start tracking your Amazon product rankings by adding keywords individually or importing multiple keywords at once.
         </p>
-        <AddKeywordDialog />
+        <div className="flex gap-3">
+          <AddKeywordDialog />
+          <BulkImportDialog />
+        </div>
       </CardContent>
     </Card>
   );
