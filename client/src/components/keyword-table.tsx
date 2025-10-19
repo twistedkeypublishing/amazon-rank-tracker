@@ -127,7 +127,8 @@ export function KeywordTable({ keywords, onViewHistory }: KeywordTableProps) {
                     size="icon"
                     onClick={() => checkRankMutation.mutate(keyword.id)}
                     disabled={checkRankMutation.isPending}
-                    data-testid="button-check-rank"
+                    data-testid={`button-check-rank-${keyword.id}`}
+                    title="Check current rank"
                   >
                     <BarChart3 className="h-4 w-4" />
                   </Button>
@@ -135,7 +136,8 @@ export function KeywordTable({ keywords, onViewHistory }: KeywordTableProps) {
                     variant="ghost"
                     size="icon"
                     onClick={() => onViewHistory(keyword.id)}
-                    data-testid="button-view-history"
+                    data-testid={`button-view-history-${keyword.id}`}
+                    title="View rank history"
                   >
                     <BarChart3 className="h-4 w-4" />
                   </Button>
@@ -144,7 +146,8 @@ export function KeywordTable({ keywords, onViewHistory }: KeywordTableProps) {
                     size="icon"
                     onClick={() => deleteKeywordMutation.mutate(keyword.id)}
                     disabled={deleteKeywordMutation.isPending}
-                    data-testid="button-delete"
+                    data-testid={`button-delete-${keyword.id}`}
+                    title="Delete keyword"
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
