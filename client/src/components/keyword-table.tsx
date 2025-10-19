@@ -88,105 +88,114 @@ export function KeywordTable({ keywords, onViewHistory }: KeywordTableProps) {
     return null;
   }
 
-  const flatProducts = keywords.flatMap(keyword => 
-    keyword.products.map(product => ({
-      keyword,
-      product,
-    }))
-  );
+  // Find the maximum number of products any keyword has
+  const maxProducts = Math.max(...keywords.map(k => k.products.length));
 
   return (
-    <div className="rounded-md border border-border overflow-hidden">
+    <div className="rounded-md border border-border overflow-x-auto">
       <Table>
         <TableHeader>
           <TableRow className="bg-muted/50">
-            <TableHead className="font-semibold">Keyword</TableHead>
-            <TableHead className="font-semibold">ASIN</TableHead>
-            <TableHead className="font-semibold">Product</TableHead>
-            <TableHead className="font-semibold text-center">Current Rank</TableHead>
-            <TableHead className="font-semibold text-center">Change</TableHead>
-            <TableHead className="font-semibold">Last Checked</TableHead>
+            <TableHead className="font-semibold sticky left-0 bg-muted/50 z-10">Keyword</TableHead>
+            {Array.from({ length: maxProducts }).map((_, index) => (
+              <TableHead key={index} className="font-semibold text-center min-w-[200px]">
+                ASIN {index + 1}
+              </TableHead>
+            ))}
             <TableHead className="font-semibold text-right">Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {flatProducts.map(({ keyword, product }) => (
+          {keywords.map((keyword) => (
             <TableRow
-              key={product.id}
+              key={keyword.id}
               className="hover-elevate"
-              data-testid={`row-product-${product.id}`}
+              data-testid={`row-keyword-${keyword.id}`}
             >
-              <TableCell className="font-medium" data-testid="text-keyword">
+              <TableCell className="font-semibold sticky left-0 bg-background z-10" data-testid="text-keyword">
                 {keyword.keyword}
-                {keyword.products.length > 1 && (
-                  <Badge variant="secondary" className="ml-2 text-xs">
-                    {keyword.products.length}
-                  </Badge>
-                )}
               </TableCell>
-              <TableCell>
-                <Badge variant="outline" className="font-mono text-xs" data-testid="text-asin">
-                  {product.asin}
-                </Badge>
-              </TableCell>
-              <TableCell className="max-w-xs truncate text-muted-foreground" data-testid="text-product-title">
-                {product.productTitle || "—"}
-              </TableCell>
-              <TableCell className="text-center">
-                {product.currentRank ? (
-                  <span className="font-semibold tabular-nums" data-testid="text-current-rank">
-                    #{product.currentRank}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground" data-testid="text-no-rank">—</span>
-                )}
-              </TableCell>
-              <TableCell className="text-center">
-                <RankIndicator
-                  currentRank={product.currentRank}
-                  previousRank={product.previousRank}
-                />
-              </TableCell>
-              <TableCell className="text-muted-foreground text-sm" data-testid="text-last-checked">
-                {product.lastChecked
-                  ? formatDistanceToNow(new Date(product.lastChecked), { addSuffix: true })
-                  : "Never"}
-              </TableCell>
+              {Array.from({ length: maxProducts }).map((_, index) => {
+                const product = keyword.products[index];
+                if (!product) {
+                  return <TableCell key={index} className="text-center text-muted-foreground">—</TableCell>;
+                }
+                return (
+                  <TableCell key={product.id} className="min-w-[200px]">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="outline" className="font-mono text-xs" data-testid="text-asin">
+                          {product.asin}
+                        </Badge>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => checkRankMutation.mutate(product.id)}
+                            disabled={checkRankMutation.isPending}
+                            data-testid="button-check-rank"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${checkRankMutation.isPending ? 'animate-spin' : ''}`} />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => onViewHistory(product.id)}
+                            data-testid="button-view-history"
+                          >
+                            <BarChart3 className="h-3 w-3" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6"
+                            onClick={() => deleteProductMutation.mutate(product.id)}
+                            disabled={deleteProductMutation.isPending}
+                            data-testid="button-delete-product"
+                          >
+                            <Trash2 className="h-3 w-3 text-destructive" />
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate" data-testid="text-product-title">
+                        {product.productTitle || "—"}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          {product.currentRank ? (
+                            <span className="font-semibold tabular-nums text-sm" data-testid="text-current-rank">
+                              #{product.currentRank}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground text-sm" data-testid="text-no-rank">—</span>
+                          )}
+                          <RankIndicator
+                            currentRank={product.currentRank}
+                            previousRank={product.previousRank}
+                          />
+                        </div>
+                      </div>
+                      <div className="text-xs text-muted-foreground" data-testid="text-last-checked">
+                        {product.lastChecked
+                          ? formatDistanceToNow(new Date(product.lastChecked), { addSuffix: true })
+                          : "Never"}
+                      </div>
+                    </div>
+                  </TableCell>
+                );
+              })}
               <TableCell className="text-right">
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => checkRankMutation.mutate(product.id)}
-                    disabled={checkRankMutation.isPending}
-                    data-testid="button-check-rank"
-                  >
-                    <RefreshCw className={`h-4 w-4 ${checkRankMutation.isPending ? 'animate-spin' : ''}`} />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => onViewHistory(product.id)}
-                    data-testid="button-view-history"
-                  >
-                    <BarChart3 className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => {
-                      if (keyword.products.length === 1) {
-                        deleteKeywordMutation.mutate(keyword.id);
-                      } else {
-                        deleteProductMutation.mutate(product.id);
-                      }
-                    }}
-                    disabled={deleteProductMutation.isPending || deleteKeywordMutation.isPending}
-                    data-testid="button-delete-product"
-                  >
-                    <Trash2 className="h-4 w-4 text-destructive" />
-                  </Button>
-                </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => deleteKeywordMutation.mutate(keyword.id)}
+                  disabled={deleteKeywordMutation.isPending}
+                  data-testid="button-delete-keyword"
+                >
+                  <Trash2 className="h-4 w-4 text-destructive" />
+                </Button>
               </TableCell>
             </TableRow>
           ))}
