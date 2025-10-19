@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, relations } from "drizzle-orm";
 import { pgTable, text, varchar, integer, timestamp } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
@@ -13,12 +13,23 @@ export const keywords = pgTable("keywords", {
   lastChecked: timestamp("last_checked"),
 });
 
+export const keywordsRelations = relations(keywords, ({ many }) => ({
+  rankHistory: many(rankHistory),
+}));
+
 export const rankHistory = pgTable("rank_history", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  keywordId: varchar("keyword_id").notNull(),
+  keywordId: varchar("keyword_id").notNull().references(() => keywords.id, { onDelete: "cascade" }),
   rank: integer("rank"),
   checkedAt: timestamp("checked_at").notNull().default(sql`now()`),
 });
+
+export const rankHistoryRelations = relations(rankHistory, ({ one }) => ({
+  keyword: one(keywords, {
+    fields: [rankHistory.keywordId],
+    references: [keywords.id],
+  }),
+}));
 
 export const insertKeywordSchema = createInsertSchema(keywords).omit({
   id: true,

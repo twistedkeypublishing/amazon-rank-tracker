@@ -1,10 +1,13 @@
 import {
+  keywords,
+  rankHistory,
   type Keyword,
   type InsertKeyword,
   type RankHistory,
   type InsertRankHistory,
 } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { db } from "./db";
+import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
   getAllKeywords(): Promise<Keyword[]>;
@@ -17,77 +20,56 @@ export interface IStorage {
   addRankHistory(history: InsertRankHistory): Promise<RankHistory>;
 }
 
-export class MemStorage implements IStorage {
-  private keywords: Map<string, Keyword>;
-  private rankHistory: Map<string, RankHistory>;
-
-  constructor() {
-    this.keywords = new Map();
-    this.rankHistory = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
   async getAllKeywords(): Promise<Keyword[]> {
-    return Array.from(this.keywords.values());
+    return await db.select().from(keywords);
   }
 
   async getKeyword(id: string): Promise<Keyword | undefined> {
-    return this.keywords.get(id);
+    const [keyword] = await db.select().from(keywords).where(eq(keywords.id, id));
+    return keyword || undefined;
   }
 
   async createKeyword(insertKeyword: InsertKeyword): Promise<Keyword> {
-    const id = randomUUID();
-    const keyword: Keyword = {
-      ...insertKeyword,
-      id,
-      productTitle: null,
-      currentRank: null,
-      previousRank: null,
-      lastChecked: null,
-    };
-    this.keywords.set(id, keyword);
+    const [keyword] = await db
+      .insert(keywords)
+      .values(insertKeyword)
+      .returning();
     return keyword;
   }
 
   async updateKeyword(id: string, updates: Partial<Keyword>): Promise<Keyword | undefined> {
-    const existing = this.keywords.get(id);
-    if (!existing) {
-      return undefined;
-    }
-    const updated = { ...existing, ...updates };
-    this.keywords.set(id, updated);
-    return updated;
+    const [updated] = await db
+      .update(keywords)
+      .set(updates)
+      .where(eq(keywords.id, id))
+      .returning();
+    return updated || undefined;
   }
 
   async deleteKeyword(id: string): Promise<boolean> {
-    const deleted = this.keywords.delete(id);
-    
-    // Also delete associated rank history
-    const historyToDelete = Array.from(this.rankHistory.entries())
-      .filter(([_, history]) => history.keywordId === id)
-      .map(([id]) => id);
-    
-    historyToDelete.forEach(historyId => this.rankHistory.delete(historyId));
-    
-    return deleted;
+    const result = await db.delete(keywords).where(eq(keywords.id, id));
+    return result.rowCount !== null && result.rowCount > 0;
   }
 
   async getRankHistory(keywordId: string): Promise<RankHistory[]> {
-    return Array.from(this.rankHistory.values())
-      .filter(history => history.keywordId === keywordId)
-      .sort((a, b) => new Date(a.checkedAt).getTime() - new Date(b.checkedAt).getTime());
+    return await db
+      .select()
+      .from(rankHistory)
+      .where(eq(rankHistory.keywordId, keywordId))
+      .orderBy(rankHistory.checkedAt);
   }
 
   async addRankHistory(insertHistory: InsertRankHistory): Promise<RankHistory> {
-    const id = randomUUID();
-    const history: RankHistory = {
-      id,
-      keywordId: insertHistory.keywordId,
-      rank: insertHistory.rank ?? null,
-      checkedAt: new Date(),
-    };
-    this.rankHistory.set(id, history);
+    const [history] = await db
+      .insert(rankHistory)
+      .values({
+        keywordId: insertHistory.keywordId,
+        rank: insertHistory.rank ?? null,
+      })
+      .returning();
     return history;
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
