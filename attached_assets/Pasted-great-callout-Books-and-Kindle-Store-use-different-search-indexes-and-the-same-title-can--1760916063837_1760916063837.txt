@@ -1,0 +1,165 @@
+great callout — **Books** and **Kindle Store** use different search indexes, and the same title can rank very differently (and even have a *different ASIN*) between them. If your scraper is locked to `Books`, it will miss ranks that only appear in **Kindle Store**, and vice-versa.
+
+here’s how to make your tracker correct for both:
+
+---
+
+# 1) know the right index param
+
+Use Amazon’s index (`i=…`) in the search URL.
+
+* **Books (print/audiobook results):** `i=stripbooks`
+* **Kindle Store (ebooks):** `i=digital-text`
+
+example URLs for the same keyword:
+
+```
+https://www.amazon.com/s?k=kids+biography&i=stripbooks
+https://www.amazon.com/s?k=kids+biography&i=digital-text
+```
+
+---
+
+# 2) add a “department” (Books/Kindle) to your API
+
+**server/services/rankChecker.ts** (or wherever your Playwright code lives):
+
+```ts
+type CheckParams = {
+  asin: string;
+  keyword: string;
+  domain?: string;          // "amazon.com"
+  department?: "books" | "kindle";
+  maxPages?: number;
+  delayMs?: number;
+};
+
+const INDEX_MAP = {
+  books: "stripbooks",
+  kindle: "digital-text",
+} as const;
+
+export async function checkKeywordRank({
+  asin,
+  keyword,
+  domain = "amazon.com",
+  department = "books",
+  maxPages = 3,
+  delayMs = 1200,
+}: CheckParams) {
+  // …
+  const index = INDEX_MAP[department];
+  for (let p = 1; p <= maxPages; p++) {
+    const q = encodeURIComponent(keyword.trim());
+    const url = `https://www.${domain}/s?k=${q}&i=${index}&language=en_US&page=${p}`;
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+    // scroll to load all results (lazy load)
+    await page.evaluate(async () => {
+      const pause = (ms:number)=>new Promise(r=>setTimeout(r,ms));
+      for (let i=0;i<6;i++){ window.scrollTo(0,document.body.scrollHeight); await pause(500); }
+    });
+
+    // only count organic results with an ASIN and NOT sponsored
+    const items = await page.$$eval('[data-component-type="s-search-result"][data-asin]', nodes =>
+      nodes.map(n => ({
+        asin: n.getAttribute('data-asin') || "",
+        sponsored: !!n.querySelector('span[aria-label="Sponsored"], span:has-text("Sponsored")'),
+      }))
+    );
+    const organic = items.filter(x => x.asin && !x.sponsored);
+
+    let offset = (p - 1) * organic.length;
+    const foundIndex = organic.findIndex(x => x.asin === asin);
+    if (foundIndex >= 0) return { position: offset + foundIndex + 1, pagesScanned: p };
+    if (p < maxPages) await page.waitForTimeout(delayMs);
+  }
+  return { position: null, pagesScanned: maxPages };
+}
+```
+
+**server/routes/rank.ts**:
+
+```ts
+router.post("/rank", async (req, res) => {
+  const { asin, keyword, marketplace = "amazon.com", department = "books", maxPages = 3 } = req.body || {};
+  if (!asin || !keyword) return res.status(400).json({ error: "asin and keyword required" });
+
+  const result = await checkKeywordRank({
+    asin,
+    keyword,
+    domain: marketplace,
+    department,            // <-- pass through
+    maxPages,
+  });
+
+  res.json({ asin, keyword, marketplace, department, ...result });
+});
+```
+
+---
+
+# 3) let the UI choose Books vs Kindle
+
+Add a simple selector near your “Check All Ranks Now” button and pass it to the API.
+
+**src/lib/rankApi.ts**
+
+```ts
+export async function getRank(
+  asin: string,
+  keyword: string,
+  marketplace = "amazon.com",
+  department: "books" | "kindle" = "books",
+  maxPages = 3
+){
+  const res = await fetch("/api/rank", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ asin, keyword, marketplace, department, maxPages }),
+  });
+  if (!res.ok) throw new Error(`Rank API failed: ${res.status}`);
+  return res.json();
+}
+```
+
+**where the button lives (Dashboard / table page)**:
+
+```tsx
+const [marketplace, setMarketplace] = React.useState("amazon.com");
+const [department, setDepartment]   = React.useState<"books"|"kindle">("books");
+
+// in the toolbar:
+<select value={department} onChange={e => setDepartment(e.target.value as any)} className="border rounded px-2 py-1">
+  <option value="books">Books</option>
+  <option value="kindle">Kindle Store</option>
+</select>
+
+// when calling:
+await getRank(asin, kw.text, marketplace, department, 3);
+```
+
+---
+
+# 4) verify an example quickly
+
+Take one “wrong” example from your table and open both URLs:
+
+```
+Books:  https://www.amazon.com/s?k=<your+keyword>&i=stripbooks
+Kindle: https://www.amazon.com/s?k=<your+keyword>&i=digital-text
+```
+
+If your target is the **Kindle** ASIN, you’ll often find it ranking in the Kindle page but **not** in Books.
+
+---
+
+# 5) extra gotchas (Kindle-specific)
+
+* **Different ASINs:** paperback vs. Kindle editions can have different ASINs. Make sure the ASIN you track matches the **edition** for that department.
+* **Modules to ignore:** Kindle Unlimited rows and carousels can appear before organic results—our “organic only” selector above already filters those out, but keep it in mind.
+* **Personalization:** rankings can still vary by location/login; your Playwright context gives you a neutral, consistent view.
+
+---
+
+If you give me **one keyword + the exact ASIN + which department** you expect (Books or Kindle), I’ll generate the direct check URL and confirm the scraper’s position calculation for that pair.

@@ -6,7 +6,7 @@ type CheckParams = {
   domain?: string; // e.g., "amazon.com"
   maxPages?: number; // how deep to scan
   delayMs?: number; // politeness delay between pages
-  department?: string; // e.g., "stripbooks" for Books
+  department?: "books" | "kindle"; // Books or Kindle Store
 };
 
 type RankResult = {
@@ -15,13 +15,18 @@ type RankResult = {
   pagesScanned: number; // how many pages were scanned
 };
 
+const INDEX_MAP = {
+  books: "stripbooks",
+  kindle: "digital-text",
+} as const;
+
 export async function checkKeywordRank({
   asin,
   keyword,
   domain = "amazon.com",
   maxPages = 3,
   delayMs = 1200,
-  department = "stripbooks", // Default to Books department
+  department = "books", // Default to Books department
 }: CheckParams): Promise<RankResult> {
   let browser: Browser | null = null;
   try {
@@ -34,10 +39,12 @@ export async function checkKeywordRank({
     const page = await ctx.newPage();
 
     let globalIndex = 0;
+    const index = INDEX_MAP[department];
+    
     for (let p = 1; p <= maxPages; p++) {
       const q = encodeURIComponent(keyword.trim());
-      // Search in specific department (Books by default) with neutral locale
-      const url = `https://www.${domain}/s?k=${q}&i=${department}&language=en_US&page=${p}`;
+      // Search in specific department (Books or Kindle) with neutral locale
+      const url = `https://www.${domain}/s?k=${q}&i=${index}&language=en_US&page=${p}`;
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
 
       // Scroll to trigger lazy-loaded results

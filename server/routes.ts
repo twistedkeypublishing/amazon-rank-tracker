@@ -206,7 +206,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/rank", async (req, res) => {
     try {
-      const { asin, keyword, marketplace = "amazon.com", maxPages = 3, department = "stripbooks" } = req.body;
+      const { asin, keyword, marketplace = "amazon.com", maxPages = 3, department = "books" } = req.body;
 
       if (!asin || !keyword) {
         res.status(400).json({ message: "asin and keyword are required" });
@@ -219,7 +219,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         keyword,
         domain: marketplace,
         maxPages,
-        department,
+        department: department as "books" | "kindle",
       });
 
       res.json({
@@ -239,12 +239,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.get("/api/debug/serp", async (req, res) => {
     try {
-      const { keyword, marketplace = "amazon.com", page = "1", department = "stripbooks" } = req.query as any;
+      const { keyword, marketplace = "amazon.com", page = "1", department = "books" } = req.query as any;
 
       if (!keyword) {
         res.status(400).json({ error: "keyword parameter is required" });
         return;
       }
+
+      const INDEX_MAP = { books: "stripbooks", kindle: "digital-text" };
+      const index = INDEX_MAP[department as "books" | "kindle"] || "stripbooks";
 
       const { chromium } = await import("playwright");
       const browser = await chromium.launch({ headless: true });
@@ -252,7 +255,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const p = await ctx.newPage();
 
       const q = encodeURIComponent(keyword.trim());
-      const url = `https://www.${marketplace}/s?k=${q}&i=${department}&language=en_US&page=${page}`;
+      const url = `https://www.${marketplace}/s?k=${q}&i=${index}&language=en_US&page=${page}`;
       await p.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
 
       // Scroll to load all items
