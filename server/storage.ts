@@ -80,8 +80,9 @@ export class MemStorage implements IStorage {
   async addRankHistory(insertHistory: InsertRankHistory): Promise<RankHistory> {
     const id = randomUUID();
     const history: RankHistory = {
-      ...insertHistory,
       id,
+      keywordId: insertHistory.keywordId,
+      rank: insertHistory.rank ?? null,
       checkedAt: new Date(),
     };
     this.rankHistory.set(id, history);
