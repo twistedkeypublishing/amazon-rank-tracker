@@ -2,8 +2,9 @@ import cron from "node-cron";
 import { storage } from "./storage";
 import { scrapeAmazonRank } from "./scraper";
 
-export async function runRankCheckJob() {
+export async function runRankCheckJob(department: "books" | "kindle" = "books", marketplace: string = "amazon.com") {
   console.log("[scheduler] Starting rank check job at", new Date().toISOString());
+  console.log(`[scheduler] Department: ${department}, Marketplace: ${marketplace}`);
   
   try {
     const keywords = await storage.getAllKeywords();
@@ -17,7 +18,9 @@ export async function runRankCheckJob() {
         try {
           let { rank, productTitle } = await scrapeAmazonRank(
             keyword.keyword,
-            product.asin
+            product.asin,
+            marketplace,
+            department
           );
 
           const isDevelopment = process.env.NODE_ENV === 'development';

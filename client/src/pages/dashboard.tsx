@@ -11,6 +11,7 @@ import { RankHistoryDialog } from "@/components/rank-history-dialog";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Keyword, Product } from "@shared/schema";
@@ -19,6 +20,8 @@ export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+  const [department, setDepartment] = useState<"books" | "kindle">("books");
+  const [marketplace, setMarketplace] = useState("amazon.com");
   const { toast } = useToast();
 
   const { data: keywords, isLoading } = useQuery<(Keyword & { products: Product[] })[]>({
@@ -27,14 +30,17 @@ export default function Dashboard() {
 
   const checkAllRanksMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/check-all-ranks");
+      const response = await apiRequest("POST", "/api/check-all-ranks", {
+        department,
+        marketplace,
+      });
       return response.json();
     },
     onSuccess: (data: any) => {
       queryClient.invalidateQueries({ queryKey: ["/api/keywords"] });
       toast({
         title: "Rank Check Complete",
-        description: `Updated ${data.success} products successfully${data.failed > 0 ? `, ${data.failed} failed` : ""}`,
+        description: `Updated ${data.success} products successfully in ${department === "books" ? "Books" : "Kindle Store"}${data.failed > 0 ? `, ${data.failed} failed` : ""}`,
       });
     },
     onError: () => {
@@ -99,16 +105,44 @@ export default function Dashboard() {
             <EmptyState />
           ) : (
             <>
-              <div className="flex items-center justify-between gap-4">
-                <Button
-                  onClick={() => checkAllRanksMutation.mutate()}
-                  disabled={checkAllRanksMutation.isPending}
-                  data-testid="button-check-all-ranks"
-                  variant="outline"
-                >
-                  <RefreshCw className={`h-4 w-4 mr-2 ${checkAllRanksMutation.isPending ? 'animate-spin' : ''}`} />
-                  {checkAllRanksMutation.isPending ? "Checking..." : "Check All Ranks Now"}
-                </Button>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <Select value={department} onValueChange={(val) => setDepartment(val as "books" | "kindle")}>
+                    <SelectTrigger className="w-full sm:w-[180px]" data-testid="select-department">
+                      <SelectValue placeholder="Select department" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="books" data-testid="option-books">📚 Books</SelectItem>
+                      <SelectItem value="kindle" data-testid="option-kindle">📱 Kindle Store</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <Select value={marketplace} onValueChange={setMarketplace}>
+                    <SelectTrigger className="w-full sm:w-[180px]" data-testid="select-marketplace">
+                      <SelectValue placeholder="Select marketplace" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="amazon.com" data-testid="option-amazon-com">🇺🇸 Amazon.com</SelectItem>
+                      <SelectItem value="amazon.co.uk" data-testid="option-amazon-uk">🇬🇧 Amazon.co.uk</SelectItem>
+                      <SelectItem value="amazon.ca" data-testid="option-amazon-ca">🇨🇦 Amazon.ca</SelectItem>
+                      <SelectItem value="amazon.de" data-testid="option-amazon-de">🇩🇪 Amazon.de</SelectItem>
+                      <SelectItem value="amazon.fr" data-testid="option-amazon-fr">🇫🇷 Amazon.fr</SelectItem>
+                      <SelectItem value="amazon.it" data-testid="option-amazon-it">🇮🇹 Amazon.it</SelectItem>
+                      <SelectItem value="amazon.es" data-testid="option-amazon-es">🇪🇸 Amazon.es</SelectItem>
+                      <SelectItem value="amazon.co.jp" data-testid="option-amazon-jp">🇯🇵 Amazon.co.jp</SelectItem>
+                    </SelectContent>
+                  </Select>
+
+                  <Button
+                    onClick={() => checkAllRanksMutation.mutate()}
+                    disabled={checkAllRanksMutation.isPending}
+                    data-testid="button-check-all-ranks"
+                    variant="default"
+                  >
+                    <RefreshCw className={`h-4 w-4 mr-2 ${checkAllRanksMutation.isPending ? 'animate-spin' : ''}`} />
+                    {checkAllRanksMutation.isPending ? "Checking..." : "Check All Ranks"}
+                  </Button>
+                </div>
               </div>
 
               <StatsCards keywords={keywords} />

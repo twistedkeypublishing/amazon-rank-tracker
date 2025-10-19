@@ -5,12 +5,20 @@ interface ScrapeResult {
   productTitle: string | null;
 }
 
+const INDEX_MAP = {
+  books: "stripbooks",
+  kindle: "digital-text",
+} as const;
+
 export async function scrapeAmazonRank(
   keyword: string,
-  targetAsin: string
+  targetAsin: string,
+  marketplace: string = "amazon.com",
+  department: "books" | "kindle" = "books"
 ): Promise<ScrapeResult> {
   try {
-    const searchUrl = `https://www.amazon.com/s?k=${encodeURIComponent(keyword)}`;
+    const index = INDEX_MAP[department];
+    const searchUrl = `https://www.${marketplace}/s?k=${encodeURIComponent(keyword)}&i=${index}`;
     
     const response = await fetch(searchUrl, {
       headers: {

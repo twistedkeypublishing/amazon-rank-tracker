@@ -52,6 +52,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/products/:id/check", async (req, res) => {
     try {
       const { id } = req.params;
+      const { department = "books", marketplace = "amazon.com" } = req.body || {};
       const product = await storage.getProduct(id);
       
       if (!product) {
@@ -67,7 +68,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       let { rank, productTitle } = await scrapeAmazonRank(
         keywordData.keyword,
-        product.asin
+        product.asin,
+        marketplace,
+        department as "books" | "kindle"
       );
 
       const isDevelopment = process.env.NODE_ENV === 'development';
@@ -148,10 +151,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/check-all-ranks", async (_req, res) => {
+  app.post("/api/check-all-ranks", async (req, res) => {
     try {
+      const { department = "books", marketplace = "amazon.com" } = req.body || {};
       const { runRankCheckJob } = await import("./scheduler");
-      const result = await runRankCheckJob();
+      const result = await runRankCheckJob(department as "books" | "kindle", marketplace);
       res.json({
         message: "Rank check completed",
         ...result,
