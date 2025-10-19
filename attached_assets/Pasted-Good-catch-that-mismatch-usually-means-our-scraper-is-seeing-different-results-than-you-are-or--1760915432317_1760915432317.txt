@@ -1,0 +1,143 @@
+Good catch — that mismatch usually means our scraper is “seeing” different results than you are, or it’s counting things that aren’t real organic results. Here’s how to fix it and make ranks line up with what you see in the browser.
+
+# Why this happens
+
+1. **Wrong index (“All” vs Books):** Amazon defaults to All Departments; your book ranks only inside **Books**.
+2. **Counting non-results:** banners, carousels, Editorial Picks, brand modules, and **Sponsored** ads sneak into the DOM.
+3. **Lazy loading:** not all results are in the HTML until you scroll.
+4. **Empty/variant ASINs:** some cards have empty `data-asin`, or show a *child* ASIN different from your input.
+5. **Locale/personalization:** marketplace, location, and language can change ordering.
+
+# Fixes (drop-in changes)
+
+### 1) Only query the Books index
+
+Use `i=stripbooks` in the search URL and a neutral locale:
+
+```ts
+const q = encodeURIComponent(keyword.trim());
+const url = `https://www.${domain}/s?k=${q}&i=stripbooks&language=en_US&page=${p}`;
+```
+
+### 2) Select only true organic result cards
+
+Filter by Amazon’s component marker and ignore empties:
+
+```ts
+const cards = await page.$$('[data-component-type="s-search-result"][data-asin]');
+const items = await Promise.all(cards.map(async c => {
+  const asin = await c.getAttribute('data-asin');
+  // detect “Sponsored” badge
+  const isSponsored = await c.$('span[aria-label="Sponsored"], span:has-text("Sponsored")') !== null;
+  return { asin, isSponsored };
+}));
+
+// keep only organic with a non-empty ASIN
+const organic = items.filter(i => i.asin && !i.isSponsored);
+```
+
+### 3) Load everything on the page before reading
+
+```ts
+await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+// scroll to trigger lazy load
+await page.evaluate(async () => {
+  const delay = (ms:number)=>new Promise(r=>setTimeout(r,ms));
+  let last = 0;
+  for (let i=0;i<6;i++){
+    window.scrollTo(0, document.body.scrollHeight);
+    await delay(600);
+    const h = document.body.scrollHeight;
+    if (h === last) break;
+    last = h;
+  }
+});
+```
+
+### 4) Count positions correctly
+
+Only increment for **organic** results; don’t count modules/ads:
+
+```ts
+let globalIndex = 0;
+for (const r of organic) {
+  globalIndex += 1;
+  if (r.asin === targetAsin) return globalIndex; // found
+}
+```
+
+### 5) Handle variant families (optional but useful)
+
+Sometimes the search result shows a **child** ASIN. If your input ASIN is the **parent**, treat children as a match by prefix:
+
+```ts
+const familyMatch = (a:string, target:string) => a === target || a.startsWith(target.slice(0,10));
+```
+
+### 6) Lock the context to a neutral view
+
+Use a consistent UA and locale when creating the Playwright context:
+
+```ts
+const ctx = await browser.newContext({
+  userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
+  locale: "en-US",
+});
+```
+
+# Add a quick “debug view” endpoint
+
+This lets you compare what our scraper sees vs your browser.
+
+```ts
+// server/routes/debugSerp.ts
+import { Router } from "express";
+import { chromium } from "playwright";
+const router = Router();
+
+router.get("/debug/serp", async (req, res) => {
+  const { keyword, marketplace = "amazon.com", page = "1" } = req.query as any;
+  if (!keyword) return res.status(400).json({ error: "keyword required" });
+
+  const browser = await chromium.launch({ headless: true });
+  const ctx = await browser.newContext({ locale: "en-US" });
+  const p = await ctx.newPage();
+
+  const q = encodeURIComponent(keyword.trim());
+  const url = `https://www.${marketplace}/s?k=${q}&i=stripbooks&language=en_US&page=${page}`;
+  await p.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await p.evaluate(async () => { for (let i=0;i<6;i++){ window.scrollTo(0,document.body.scrollHeight); await new Promise(r=>setTimeout(r,400)); }});
+
+  const data = await p.$$eval('[data-component-type="s-search-result"][data-asin]', nodes =>
+    nodes.map(n => ({
+      asin: n.getAttribute('data-asin'),
+      sponsored: !!n.querySelector('span[aria-label="Sponsored"], span:has-text("Sponsored")'),
+      title: n.querySelector('h2 a span')?.textContent?.trim() || ""
+    }))
+  );
+
+  await browser.close();
+  res.json({ url, organic: data.filter(d => d.asin && !d.sponsored).slice(0,60) });
+});
+
+export default router;
+```
+
+Register it in your server (`app.use("/api", debugSerpRoutes)`), then hit:
+
+```
+/api/debug/serp?keyword=kids%20biography&marketplace=amazon.com
+```
+
+You’ll get the list of ASINs and titles we’re counting. Compare that to Amazon in your browser (make sure you’re in **Books**).
+
+# Quick checklist when a rank looks “wrong”
+
+* ✅ Keyword opens in **Books** (`&i=stripbooks`)
+* ✅ Same **marketplace** as your column header
+* ✅ You’re looking at **organic** results, not ads
+* ✅ You scrolled to load all items on the page
+* ✅ The item is the same **child/parent ASIN**
+* ✅ You’re not signed in / location differences (try incognito)
+
+If you want, paste me **one** keyword and **one** ASIN from your table that looks wrong. I’ll give you the exact URL to click and confirm, plus the refined code block that will return the matching position for that specific pair.

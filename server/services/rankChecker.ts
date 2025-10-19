@@ -6,6 +6,13 @@ type CheckParams = {
   domain?: string; // e.g., "amazon.com"
   maxPages?: number; // how deep to scan
   delayMs?: number; // politeness delay between pages
+  department?: string; // e.g., "stripbooks" for Books
+};
+
+type RankResult = {
+  position: number | null; // overall position (1-based)
+  pageNumber: number | null; // which page it was found on
+  pagesScanned: number; // how many pages were scanned
 };
 
 export async function checkKeywordRank({
@@ -14,7 +21,8 @@ export async function checkKeywordRank({
   domain = "amazon.com",
   maxPages = 3,
   delayMs = 1200,
-}: CheckParams): Promise<{ position: number | null; pagesScanned: number }> {
+  department = "stripbooks", // Default to Books department
+}: CheckParams): Promise<RankResult> {
   let browser: Browser | null = null;
   try {
     browser = await chromium.launch({ headless: true });
@@ -28,22 +36,50 @@ export async function checkKeywordRank({
     let globalIndex = 0;
     for (let p = 1; p <= maxPages; p++) {
       const q = encodeURIComponent(keyword.trim());
-      const url = `https://www.${domain}/s?k=${q}&page=${p}`;
+      // Search in specific department (Books by default) with neutral locale
+      const url = `https://www.${domain}/s?k=${q}&i=${department}&language=en_US&page=${p}`;
       await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
 
-      // Each search result on Amazon usually has a data-asin attribute
-      const asins = await page.$$eval(
-        "div[data-asin]",
-        (nodes) => nodes.map((n) => n.getAttribute("data-asin") || ""),
+      // Scroll to trigger lazy-loaded results
+      await page.evaluate(async () => {
+        const delay = (ms: number) => new Promise(r => setTimeout(r, ms));
+        let lastHeight = 0;
+        for (let i = 0; i < 6; i++) {
+          window.scrollTo(0, document.body.scrollHeight);
+          await delay(600);
+          const newHeight = document.body.scrollHeight;
+          if (newHeight === lastHeight) break;
+          lastHeight = newHeight;
+        }
+      });
+
+      // Get only organic search result cards (not sponsored)
+      const cards = await page.$$('[data-component-type="s-search-result"][data-asin]');
+      
+      const items = await Promise.all(
+        cards.map(async (card) => {
+          const cardAsin = await card.getAttribute("data-asin");
+          // Check if this is a sponsored result
+          const sponsoredBadge = await card.$('span[aria-label="Sponsored"], span:has-text("Sponsored")');
+          const isSponsored = sponsoredBadge !== null;
+          return { asin: cardAsin, isSponsored };
+        })
       );
 
-      // Count only non-empty ASINs (real result cards)
-      for (const a of asins.filter(Boolean)) {
+      // Filter to only organic results with valid ASINs
+      const organicResults = items.filter((item) => item.asin && !item.isSponsored);
+
+      // Count positions in organic results only
+      for (const result of organicResults) {
         globalIndex += 1;
-        if (a === asin) {
+        if (result.asin === asin) {
           await ctx.close();
           await browser.close();
-          return { position: globalIndex, pagesScanned: p };
+          return { 
+            position: globalIndex, 
+            pageNumber: p,
+            pagesScanned: p 
+          };
         }
       }
 
@@ -52,10 +88,10 @@ export async function checkKeywordRank({
 
     await ctx.close();
     await browser.close();
-    return { position: null, pagesScanned: maxPages };
+    return { position: null, pageNumber: null, pagesScanned: maxPages };
   } catch (err) {
     if (browser) await browser.close();
     console.error("[rankChecker] error:", err);
-    return { position: null, pagesScanned: 0 };
+    return { position: null, pageNumber: null, pagesScanned: 0 };
   }
 }

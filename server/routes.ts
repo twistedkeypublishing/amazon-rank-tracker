@@ -206,7 +206,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/rank", async (req, res) => {
     try {
-      const { asin, keyword, marketplace = "amazon.com", maxPages = 3 } = req.body;
+      const { asin, keyword, marketplace = "amazon.com", maxPages = 3, department = "stripbooks" } = req.body;
 
       if (!asin || !keyword) {
         res.status(400).json({ message: "asin and keyword are required" });
@@ -214,23 +214,71 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const { checkKeywordRank } = await import("./services/rankChecker");
-      const { position, pagesScanned } = await checkKeywordRank({
+      const { position, pageNumber, pagesScanned } = await checkKeywordRank({
         asin,
         keyword,
         domain: marketplace,
         maxPages,
+        department,
       });
 
       res.json({
         asin,
         keyword,
         marketplace,
+        department,
         position,
+        pageNumber,
         pagesScanned,
       });
     } catch (error) {
       console.error("Error checking rank via Playwright:", error);
       res.status(500).json({ message: "Failed to check rank" });
+    }
+  });
+
+  app.get("/api/debug/serp", async (req, res) => {
+    try {
+      const { keyword, marketplace = "amazon.com", page = "1", department = "stripbooks" } = req.query as any;
+
+      if (!keyword) {
+        res.status(400).json({ error: "keyword parameter is required" });
+        return;
+      }
+
+      const { chromium } = await import("playwright");
+      const browser = await chromium.launch({ headless: true });
+      const ctx = await browser.newContext({ locale: "en-US" });
+      const p = await ctx.newPage();
+
+      const q = encodeURIComponent(keyword.trim());
+      const url = `https://www.${marketplace}/s?k=${q}&i=${department}&language=en_US&page=${page}`;
+      await p.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+      // Scroll to load all items
+      await p.evaluate(async () => {
+        for (let i = 0; i < 6; i++) {
+          window.scrollTo(0, document.body.scrollHeight);
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      });
+
+      const data = await p.$$eval('[data-component-type="s-search-result"][data-asin]', (nodes) =>
+        nodes.map((n) => ({
+          asin: n.getAttribute("data-asin"),
+          sponsored: !!(n.querySelector('span[aria-label="Sponsored"], span:has-text("Sponsored")')),
+          title: n.querySelector("h2 a span")?.textContent?.trim() || "",
+        }))
+      );
+
+      await browser.close();
+      res.json({
+        url,
+        organic: data.filter((d) => d.asin && !d.sponsored).slice(0, 60),
+      });
+    } catch (error) {
+      console.error("Error in debug SERP endpoint:", error);
+      res.status(500).json({ error: "Failed to fetch search results" });
     }
   });
 
