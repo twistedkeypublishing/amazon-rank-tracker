@@ -1,0 +1,113 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
+import { StatsCards } from "@/components/stats-cards";
+import { KeywordTable } from "@/components/keyword-table";
+import { AddKeywordDialog } from "@/components/add-keyword-dialog";
+import { EmptyState } from "@/components/empty-state";
+import { LoadingSkeleton } from "@/components/loading-skeleton";
+import { RankHistoryDialog } from "@/components/rank-history-dialog";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { Keyword } from "@shared/schema";
+
+export default function Dashboard() {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedKeyword, setSelectedKeyword] = useState<Keyword | null>(null);
+  const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+
+  const { data: keywords, isLoading } = useQuery<Keyword[]>({
+    queryKey: ["/api/keywords"],
+  });
+
+  const filteredKeywords = keywords?.filter(
+    (k) =>
+      k.keyword.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      k.asin.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      k.productTitle?.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  const handleViewHistory = (keywordId: string) => {
+    const keyword = keywords?.find((k) => k.id === keywordId);
+    if (keyword) {
+      setSelectedKeyword(keyword);
+      setHistoryDialogOpen(true);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="container mx-auto px-4 py-8 max-w-7xl">
+          <LoadingSkeleton />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-background">
+      <div className="container mx-auto px-4 py-8 max-w-7xl">
+        <div className="space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">Amazon Keyword Tracker</h1>
+              <p className="text-muted-foreground mt-1">
+                Monitor your product rankings across Amazon search results
+              </p>
+            </div>
+            {keywords && keywords.length > 0 && <AddKeywordDialog />}
+          </div>
+
+          {!keywords || keywords.length === 0 ? (
+            <EmptyState />
+          ) : (
+            <>
+              <StatsCards keywords={keywords} />
+
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                      <CardTitle>Tracked Keywords</CardTitle>
+                      <CardDescription>
+                        Monitor and manage your keyword rankings
+                      </CardDescription>
+                    </div>
+                    <div className="relative w-full sm:w-64">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                      <Input
+                        placeholder="Search keywords..."
+                        value={searchTerm}
+                        onChange={(e) => setSearchTerm(e.target.value)}
+                        className="pl-9"
+                        data-testid="input-search"
+                      />
+                    </div>
+                  </div>
+                </CardHeader>
+                <CardContent>
+                  <KeywordTable
+                    keywords={filteredKeywords || []}
+                    onViewHistory={handleViewHistory}
+                  />
+                  {filteredKeywords && filteredKeywords.length === 0 && searchTerm && (
+                    <div className="text-center py-8 text-muted-foreground">
+                      No keywords found matching "{searchTerm}"
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </>
+          )}
+        </div>
+      </div>
+
+      <RankHistoryDialog
+        keyword={selectedKeyword}
+        open={historyDialogOpen}
+        onOpenChange={setHistoryDialogOpen}
+      />
+    </div>
+  );
+}
