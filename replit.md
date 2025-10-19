@@ -70,6 +70,22 @@ Help Amazon sellers and marketers monitor their product visibility by tracking k
 - Batch processes all keywords with error handling
 - Development mode fallback for testing without Amazon access
 
+### Phase 3: Bulk Import (Complete)
+**Bulk Import Dialog:**
+- Created BulkImportDialog component with tabbed interface
+- Two import methods: Text Paste and CSV Upload
+- Text paste: comma-separated format (keyword, ASIN per line)
+- CSV upload: drag-and-drop file upload with header detection
+- Client-side parsing with FileReader API
+- Real-time validation with helpful error messages
+
+**Backend Bulk Processing:**
+- POST /api/keywords/bulk endpoint for batch inserts
+- Validates each keyword independently
+- Returns success/failure counts with error details
+- Continues processing remaining keywords even if some fail
+- Toast notifications show detailed import results
+
 ## Architecture
 
 ### Frontend Stack
@@ -114,6 +130,7 @@ client/src/
   │   ├── theme-provider.tsx
   │   ├── theme-toggle.tsx
   │   ├── add-keyword-dialog.tsx
+  │   ├── bulk-import-dialog.tsx
   │   ├── keyword-table.tsx
   │   ├── rank-indicator.tsx
   │   ├── rank-history-chart.tsx
@@ -180,9 +197,17 @@ shared/
    - Success/failure toast notifications with statistics
    - Batch processing with error handling per keyword
 
+7. ✅ **Bulk Import**
+   - Import multiple keywords at once via text paste or CSV upload
+   - Text format: "keyword, ASIN" (one per line)
+   - CSV format: Headers optional, keyword and ASIN columns
+   - Validation with detailed error reporting
+   - Automatic header detection for CSV files
+
 ### API Endpoints
 - `GET /api/keywords` - Fetch all tracked keywords
 - `POST /api/keywords` - Add new keyword to track
+- `POST /api/keywords/bulk` - Bulk import keywords (array of keyword/ASIN pairs)
 - `DELETE /api/keywords/:id` - Remove keyword from tracking (cascade deletes rank history)
 - `POST /api/keywords/:id/check` - Manually trigger rank check for single keyword
 - `GET /api/rank-history/:keywordId` - Get historical rank data
@@ -253,6 +278,7 @@ shared/
 1. ✅ PostgreSQL database for persistent storage
 2. ✅ Scheduled rank checking (cron jobs daily at 2 AM)
 3. ✅ Manual rank check trigger with UI button
+4. ✅ Bulk import (text paste and CSV upload)
 
 ## Future Enhancements
 1. Email notifications for rank changes
@@ -260,6 +286,6 @@ shared/
 3. Rate limiting for API endpoints
 4. Proxy rotation for Amazon scraping
 5. Competitor comparison (multiple ASINs per keyword)
-6. CSV/PDF export functionality
+6. CSV/PDF export functionality (import done, export next)
 7. Customizable notification thresholds
 8. Weekly/monthly rank reports
