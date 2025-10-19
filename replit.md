@@ -7,10 +7,12 @@ A professional web application for tracking Amazon product keyword rankings. Mon
 Help Amazon sellers and marketers monitor their product visibility by tracking keyword rankings, identifying improvements or declines, and making data-driven decisions to optimize their Amazon SEO strategy.
 
 ## Current State
-**Production Ready**: Fully functional Amazon Keyword Rank Tracker with Automation
+**Production Ready**: Fully functional Amazon Keyword Rank Tracker with Competitor Comparison
 - ✅ Complete data schema with TypeScript types
 - ✅ All React components with professional, polished design
 - ✅ PostgreSQL database with persistent storage
+- ✅ Competitor comparison: track multiple ASINs per keyword
+- ✅ Expandable keyword rows showing all products
 - ✅ Automated daily rank checking (scheduled at 2 AM)
 - ✅ Manual "Check All Ranks" trigger button
 - ✅ Amazon scraping with development mode fallback
@@ -19,7 +21,7 @@ Help Amazon sellers and marketers monitor their product visibility by tracking k
 - ✅ Complete integration with error handling
 - ✅ Comprehensive end-to-end testing passed
 
-**Status**: Production ready with automated rank tracking
+**Status**: Production ready with competitor comparison and automated rank tracking
 
 ## Recent Changes (October 19, 2025)
 
@@ -86,6 +88,27 @@ Help Amazon sellers and marketers monitor their product visibility by tracking k
 - Continues processing remaining keywords even if some fail
 - Toast notifications show detailed import results
 
+### Phase 4: Competitor Comparison (Complete)
+**Database Schema Restructure:**
+- Separated keywords and products into distinct tables
+- One-to-many relationship: one keyword can have multiple products
+- Each product tracked independently with its own rank history
+- Cascade delete: deleting keyword removes all associated products
+
+**UI Enhancements:**
+- Expandable keyword rows with chevron icons
+- Product count badges on keyword rows
+- Individual product management (view history, check rank, delete)
+- Keyword-level actions (delete all products at once)
+- Updated Add Keyword dialog to accept multiple ASINs (one per line)
+
+**Backend Updates:**
+- Updated all API endpoints to support new schema
+- Modified scraper to handle products within keywords
+- Scheduler now checks all products for each keyword
+- Separate delete endpoints for keywords vs. products
+- Individual rank checking per product
+
 ## Architecture
 
 ### Frontend Stack
@@ -110,15 +133,21 @@ Help Amazon sellers and marketers monitor their product visibility by tracking k
 #### Keywords
 - `id`: Unique identifier (UUID)
 - `keyword`: Search term being tracked
+- Relationship: One keyword → Many products
+
+#### Products
+- `id`: Unique identifier (UUID)
+- `keywordId`: Reference to parent keyword (foreign key)
 - `asin`: Amazon product identifier (B + 9 alphanumeric)
 - `productTitle`: Product name from Amazon
 - `currentRank`: Latest rank position
 - `previousRank`: Prior rank for comparison
 - `lastChecked`: Timestamp of last rank check
+- Relationship: One product → Many rank history entries
 
 #### RankHistory
 - `id`: Unique identifier (UUID)
-- `keywordId`: Reference to tracked keyword
+- `productId`: Reference to tracked product (foreign key)
 - `rank`: Rank position at check time
 - `checkedAt`: Timestamp of rank check
 
@@ -204,15 +233,24 @@ shared/
    - Validation with detailed error reporting
    - Automatic header detection for CSV files
 
+8. ✅ **Competitor Comparison**
+   - Track multiple ASINs (products) for the same keyword
+   - Side-by-side comparison of how different products rank
+   - Expandable keyword rows showing all tracked products
+   - Individual product management (check rank, view history, delete)
+   - Product count badges on keyword rows
+   - Aggregate statistics across all products
+
 ### API Endpoints
-- `GET /api/keywords` - Fetch all tracked keywords
-- `POST /api/keywords` - Add new keyword to track
+- `GET /api/keywords` - Fetch all tracked keywords with products
+- `POST /api/keywords` - Add new keyword with multiple ASINs (body: `{ keyword, asins: [] }`)
 - `POST /api/keywords/bulk` - Bulk import keywords (array of keyword/ASIN pairs)
-- `DELETE /api/keywords/:id` - Remove keyword from tracking (cascade deletes rank history)
-- `POST /api/keywords/:id/check` - Manually trigger rank check for single keyword
-- `GET /api/rank-history/:keywordId` - Get historical rank data
-- `POST /api/check-all-ranks` - Trigger rank check for all keywords (returns statistics)
-- `GET /api/keywords/:id` - Get single keyword by ID
+- `DELETE /api/keywords/:id` - Remove keyword and all products (cascade delete)
+- `DELETE /api/products/:id` - Remove individual product from tracking
+- `POST /api/products/:id/check` - Manually trigger rank check for single product
+- `GET /api/rank-history/:productId` - Get historical rank data for product
+- `POST /api/check-all-ranks` - Trigger rank check for all products (returns statistics)
+- `GET /api/keywords/:id` - Get single keyword by ID with products
 
 ## Design System
 
@@ -268,24 +306,35 @@ shared/
 ### Automated Rank Checking
 - **Scheduler**: node-cron running daily at 2:00 AM
 - **Job Function**: `runRankCheckJob()` in server/scheduler.ts
-- **Process**: Iterates all keywords, scrapes ranks, updates database, creates history
+- **Process**: Iterates all keywords and products, scrapes ranks, updates database, creates history
 - **Manual Trigger**: POST /api/check-all-ranks endpoint
 - **UI Button**: "Check All Ranks Now" with loading state and toast notifications
-- **Error Handling**: Per-keyword try/catch, returns success/failure counts
+- **Error Handling**: Per-product try/catch, returns success/failure counts
 - **Development Mode**: Mock rank generation when scraping fails
+
+### Competitor Comparison
+- **Database Structure**: Keywords table → Products table → Rank History table
+- **One-to-Many**: Each keyword can have multiple products (ASINs)
+- **Expandable UI**: Click chevron to show/hide products under each keyword
+- **Individual Actions**: Check rank, view history, or delete per product
+- **Bulk Actions**: Delete keyword removes all associated products
+- **Add Multiple ASINs**: Enter ASINs one per line in the Add Keyword dialog
+- **Aggregate Stats**: Dashboard shows statistics across all products
 
 ## Completed Production Features
 1. ✅ PostgreSQL database for persistent storage
 2. ✅ Scheduled rank checking (cron jobs daily at 2 AM)
 3. ✅ Manual rank check trigger with UI button
 4. ✅ Bulk import (text paste and CSV upload)
+5. ✅ Competitor comparison (multiple ASINs per keyword)
 
 ## Future Enhancements
 1. Email notifications for rank changes
 2. User authentication and multi-user support
 3. Rate limiting for API endpoints
 4. Proxy rotation for Amazon scraping
-5. Competitor comparison (multiple ASINs per keyword)
-6. CSV/PDF export functionality (import done, export next)
-7. Customizable notification thresholds
-8. Weekly/monthly rank reports
+5. CSV/PDF export functionality (import done, export next)
+6. Customizable notification thresholds
+7. Weekly/monthly rank reports
+8. Advanced filtering and sorting options
+9. Keyword grouping and tagging
