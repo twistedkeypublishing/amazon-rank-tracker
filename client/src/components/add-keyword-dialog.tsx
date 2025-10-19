@@ -22,6 +22,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
 import { insertKeywordSchema, type InsertKeyword } from "@shared/schema";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -34,7 +35,7 @@ export function AddKeywordDialog() {
     resolver: zodResolver(insertKeywordSchema),
     defaultValues: {
       keyword: "",
-      asin: "",
+      asins: [],
     },
   });
 
@@ -76,7 +77,7 @@ export function AddKeywordDialog() {
         <DialogHeader>
           <DialogTitle>Track New Keyword</DialogTitle>
           <DialogDescription>
-            Enter the keyword and product ASIN you want to track on Amazon.
+            Enter the keyword and product ASINs you want to track on Amazon.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -103,19 +104,27 @@ export function AddKeywordDialog() {
             />
             <FormField
               control={form.control}
-              name="asin"
+              name="asins"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>ASIN</FormLabel>
+                  <FormLabel>ASINs</FormLabel>
                   <FormControl>
-                    <Input
-                      placeholder="e.g., B08N5WRWNW"
-                      {...field}
-                      data-testid="input-asin"
+                    <Textarea
+                      placeholder="B08N5WRWNW&#10;B07RG2P8QZ&#10;B09C5RG7Z1"
+                      value={field.value?.join("\n") || ""}
+                      onChange={(e) => {
+                        const asins = e.target.value
+                          .split("\n")
+                          .map((a) => a.trim())
+                          .filter((a) => a.length > 0);
+                        field.onChange(asins);
+                      }}
+                      className="min-h-[100px] font-mono text-sm"
+                      data-testid="textarea-asins"
                     />
                   </FormControl>
                   <FormDescription>
-                    Amazon Standard Identification Number (10 characters, starts with B)
+                    Enter one or more ASINs (one per line) to track for this keyword
                   </FormDescription>
                   <FormMessage />
                 </FormItem>
@@ -126,7 +135,7 @@ export function AddKeywordDialog() {
                 type="button"
                 variant="outline"
                 onClick={() => setOpen(false)}
-                data-testid="button-cancel"
+                disabled={addKeywordMutation.isPending}
               >
                 Cancel
               </Button>

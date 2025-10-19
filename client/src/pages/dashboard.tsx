@@ -13,15 +13,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Keyword } from "@shared/schema";
+import type { Keyword, Product } from "@shared/schema";
 
 export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState("");
-  const [selectedKeyword, setSelectedKeyword] = useState<Keyword | null>(null);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
   const { toast } = useToast();
 
-  const { data: keywords, isLoading } = useQuery<Keyword[]>({
+  const { data: keywords, isLoading } = useQuery<(Keyword & { products: Product[] })[]>({
     queryKey: ["/api/keywords"],
   });
 
@@ -34,7 +34,7 @@ export default function Dashboard() {
       queryClient.invalidateQueries({ queryKey: ["/api/keywords"] });
       toast({
         title: "Rank Check Complete",
-        description: `Updated ${data.success} keywords successfully${data.failed > 0 ? `, ${data.failed} failed` : ""}`,
+        description: `Updated ${data.success} products successfully${data.failed > 0 ? `, ${data.failed} failed` : ""}`,
       });
     },
     onError: () => {
@@ -49,14 +49,19 @@ export default function Dashboard() {
   const filteredKeywords = keywords?.filter(
     (k) =>
       k.keyword.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      k.asin.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      k.productTitle?.toLowerCase().includes(searchTerm.toLowerCase())
+      k.products.some(
+        (p) =>
+          p.asin.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          p.productTitle?.toLowerCase().includes(searchTerm.toLowerCase())
+      )
   );
 
-  const handleViewHistory = (keywordId: string) => {
-    const keyword = keywords?.find((k) => k.id === keywordId);
-    if (keyword) {
-      setSelectedKeyword(keyword);
+  const handleViewHistory = (productId: string) => {
+    const product = keywords
+      ?.flatMap((k) => k.products)
+      .find((p) => p.id === productId);
+    if (product) {
+      setSelectedProduct(product);
       setHistoryDialogOpen(true);
     }
   };
@@ -147,7 +152,7 @@ export default function Dashboard() {
       </div>
 
       <RankHistoryDialog
-        keyword={selectedKeyword}
+        product={selectedProduct}
         open={historyDialogOpen}
         onOpenChange={setHistoryDialogOpen}
       />

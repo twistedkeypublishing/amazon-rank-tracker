@@ -20,7 +20,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/keywords", async (req, res) => {
     try {
       const validatedData = insertKeywordSchema.parse(req.body);
-      const keyword = await storage.createKeyword(validatedData);
+      const keyword = await storage.createKeyword(validatedData.keyword, validatedData.asins);
       res.status(201).json(keyword);
     } catch (error) {
       if (error instanceof z.ZodError) {
@@ -49,46 +49,49 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/keywords/:id/check", async (req, res) => {
+  app.post("/api/products/:id/check", async (req, res) => {
     try {
       const { id } = req.params;
-      const keyword = await storage.getKeyword(id);
+      const product = await storage.getProduct(id);
       
-      if (!keyword) {
+      if (!product) {
+        res.status(404).json({ message: "Product not found" });
+        return;
+      }
+
+      const keywordData = await storage.getKeyword(product.keywordId);
+      if (!keywordData) {
         res.status(404).json({ message: "Keyword not found" });
         return;
       }
 
       let { rank, productTitle } = await scrapeAmazonRank(
-        keyword.keyword,
-        keyword.asin
+        keywordData.keyword,
+        product.asin
       );
 
-      // Development mode: use mock data when NODE_ENV is 'development'
       const isDevelopment = process.env.NODE_ENV === 'development';
       
       if (rank === null && isDevelopment) {
-        // Generate realistic mock rank for testing
-        const baseRank = keyword.currentRank || Math.floor(Math.random() * 30) + 5;
+        const baseRank = product.currentRank || Math.floor(Math.random() * 30) + 5;
         const variation = Math.floor(Math.random() * 11) - 5;
         rank = Math.max(1, Math.min(100, baseRank + variation));
         
         if (!productTitle) {
-          productTitle = `Sample Product for ${keyword.asin}`;
+          productTitle = `Sample Product for ${product.asin}`;
         }
       }
 
-      const updated = await storage.updateKeyword(id, {
-        previousRank: keyword.currentRank,
-        currentRank: rank,
-        productTitle: productTitle || keyword.productTitle,
+      const updated = await storage.updateProduct(id, {
+        previousRank: product.currentRank ?? undefined,
+        currentRank: rank ?? undefined,
+        productTitle: productTitle || product.productTitle,
         lastChecked: new Date(),
       });
 
-      // Only save rank history when we have actual rank data
       if (rank !== null) {
         await storage.addRankHistory({
-          keywordId: id,
+          productId: id,
           rank,
         });
       }
@@ -100,10 +103,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get("/api/rank-history/:keywordId", async (req, res) => {
+  app.delete("/api/products/:id", async (req, res) => {
     try {
-      const { keywordId } = req.params;
-      const history = await storage.getRankHistory(keywordId);
+      const { id } = req.params;
+      const deleted = await storage.deleteProduct(id);
+      
+      if (!deleted) {
+        res.status(404).json({ message: "Product not found" });
+        return;
+      }
+      
+      res.status(200).json({ message: "Product deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting product:", error);
+      res.status(500).json({ message: "Failed to delete product" });
+    }
+  });
+
+  app.get("/api/rank-history/:productId", async (req, res) => {
+    try {
+      const { productId } = req.params;
+      const history = await storage.getRankHistory(productId);
       res.json(history);
     } catch (error) {
       console.error("Error fetching rank history:", error);
@@ -157,8 +177,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       for (const data of keywordsData) {
         try {
-          const validatedData = insertKeywordSchema.parse(data);
-          await storage.createKeyword(validatedData);
+          const validatedData = insertKeywordSchema.parse({
+            keyword: data.keyword,
+            asins: [data.asin],
+          });
+          await storage.createKeyword(validatedData.keyword, validatedData.asins);
           successCount++;
         } catch (error) {
           failCount++;

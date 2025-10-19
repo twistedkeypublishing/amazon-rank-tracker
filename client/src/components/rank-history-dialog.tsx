@@ -8,18 +8,18 @@ import {
 } from "@/components/ui/dialog";
 import { RankHistoryChart } from "./rank-history-chart";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { RankHistory, Keyword } from "@shared/schema";
+import type { RankHistory, Product } from "@shared/schema";
 
 interface RankHistoryDialogProps {
-  keyword: Keyword | null;
+  product: Product | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function RankHistoryDialog({ keyword, open, onOpenChange }: RankHistoryDialogProps) {
+export function RankHistoryDialog({ product, open, onOpenChange }: RankHistoryDialogProps) {
   const { data: history, isLoading } = useQuery<RankHistory[]>({
-    queryKey: ["/api/rank-history", keyword?.id],
-    enabled: open && !!keyword,
+    queryKey: ["/api/rank-history", product?.id],
+    enabled: open && !!product,
   });
 
   return (
@@ -28,10 +28,10 @@ export function RankHistoryDialog({ keyword, open, onOpenChange }: RankHistoryDi
         <DialogHeader>
           <DialogTitle>Rank History</DialogTitle>
           <DialogDescription>
-            {keyword && (
+            {product && (
               <>
-                Tracking <span className="font-medium text-foreground">{keyword.keyword}</span> for{" "}
-                <span className="font-medium text-foreground">{keyword.asin}</span>
+                Tracking ASIN{" "}
+                <span className="font-medium text-foreground">{product.asin}</span>
               </>
             )}
           </DialogDescription>
@@ -42,10 +42,10 @@ export function RankHistoryDialog({ keyword, open, onOpenChange }: RankHistoryDi
             <Skeleton className="h-80 w-full" />
           </div>
         ) : (
-          keyword && (
+          product && (
             <RankHistoryChart
               history={history || []}
-              keyword={keyword.keyword}
+              keyword={product.asin}
             />
           )
         )}

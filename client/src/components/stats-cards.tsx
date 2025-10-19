@@ -1,29 +1,30 @@
 import { Target, TrendingUp, TrendingDown, Hash } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { Keyword } from "@shared/schema";
+import type { Keyword, Product } from "@shared/schema";
 
 interface StatsCardsProps {
-  keywords: Keyword[];
+  keywords: (Keyword & { products: Product[] })[];
 }
 
 export function StatsCards({ keywords }: StatsCardsProps) {
+  const allProducts = keywords.flatMap((k) => k.products);
   const totalKeywords = keywords.length;
-  const rankedKeywords = keywords.filter((k) => k.currentRank !== null).length;
+  const rankedProducts = allProducts.filter((p) => p.currentRank !== null).length;
   
-  const improvements = keywords.filter(
-    (k) => k.currentRank !== null && k.previousRank !== null && k.currentRank < k.previousRank
+  const improvements = allProducts.filter(
+    (p) => p.currentRank !== null && p.previousRank !== null && p.currentRank < p.previousRank
   ).length;
   
-  const declines = keywords.filter(
-    (k) => k.currentRank !== null && k.previousRank !== null && k.currentRank > k.previousRank
+  const declines = allProducts.filter(
+    (p) => p.currentRank !== null && p.previousRank !== null && p.currentRank > p.previousRank
   ).length;
 
-  const rankedKeywordsWithRank = keywords.filter((k) => k.currentRank !== null);
+  const rankedProductsWithRank = allProducts.filter((p) => p.currentRank !== null);
   const averageRank =
-    rankedKeywordsWithRank.length > 0
+    rankedProductsWithRank.length > 0
       ? Math.round(
-          rankedKeywordsWithRank.reduce((sum, k) => sum + (k.currentRank || 0), 0) /
-            rankedKeywordsWithRank.length
+          rankedProductsWithRank.reduce((sum, p) => sum + (p.currentRank || 0), 0) /
+            rankedProductsWithRank.length
         )
       : 0;
 
@@ -32,21 +33,21 @@ export function StatsCards({ keywords }: StatsCardsProps) {
       title: "Total Keywords",
       value: totalKeywords,
       icon: Target,
-      description: `${rankedKeywords} ranked`,
+      description: `${rankedProducts} products ranked`,
       testId: "card-total-keywords",
     },
     {
       title: "Average Rank",
       value: averageRank > 0 ? `#${averageRank}` : "—",
       icon: Hash,
-      description: "Across all ranked keywords",
+      description: "Across all ranked products",
       testId: "card-average-rank",
     },
     {
       title: "Improved",
       value: improvements,
       icon: TrendingUp,
-      description: "Keywords moving up",
+      description: "Products moving up",
       testId: "card-improved",
       color: "text-chart-2",
     },
@@ -54,7 +55,7 @@ export function StatsCards({ keywords }: StatsCardsProps) {
       title: "Declined",
       value: declines,
       icon: TrendingDown,
-      description: "Keywords moving down",
+      description: "Products moving down",
       testId: "card-declined",
       color: "text-destructive",
     },
