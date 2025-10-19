@@ -4,6 +4,7 @@ import { Search, RefreshCw } from "lucide-react";
 import { StatsCards } from "@/components/stats-cards";
 import { KeywordTable } from "@/components/keyword-table";
 import { AddKeywordDialog } from "@/components/add-keyword-dialog";
+import { BulkImportDialog } from "@/components/bulk-import-dialog";
 import { EmptyState } from "@/components/empty-state";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { RankHistoryDialog } from "@/components/rank-history-dialog";
@@ -81,7 +82,12 @@ export default function Dashboard() {
                 Monitor your product rankings across Amazon search results
               </p>
             </div>
-            {keywords && keywords.length > 0 && <AddKeywordDialog />}
+            {keywords && keywords.length > 0 && (
+              <div className="flex gap-2">
+                <AddKeywordDialog />
+                <BulkImportDialog />
+              </div>
+            )}
           </div>
 
           {!keywords || keywords.length === 0 ? (

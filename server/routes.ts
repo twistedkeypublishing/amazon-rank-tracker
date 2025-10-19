@@ -142,6 +142,45 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/keywords/bulk", async (req, res) => {
+    try {
+      const keywordsData = req.body;
+      
+      if (!Array.isArray(keywordsData)) {
+        res.status(400).json({ message: "Request body must be an array" });
+        return;
+      }
+
+      let successCount = 0;
+      let failCount = 0;
+      const errors: string[] = [];
+
+      for (const data of keywordsData) {
+        try {
+          const validatedData = insertKeywordSchema.parse(data);
+          await storage.createKeyword(validatedData);
+          successCount++;
+        } catch (error) {
+          failCount++;
+          if (error instanceof z.ZodError) {
+            errors.push(`Invalid data for ${data.keyword || 'unknown'}: ${error.errors[0].message}`);
+          } else {
+            errors.push(`Failed to add ${data.keyword || 'unknown'}`);
+          }
+        }
+      }
+
+      res.status(201).json({
+        success: successCount,
+        failed: failCount,
+        errors: errors.length > 0 ? errors : undefined,
+      });
+    } catch (error) {
+      console.error("Error bulk importing keywords:", error);
+      res.status(500).json({ message: "Failed to bulk import keywords" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
