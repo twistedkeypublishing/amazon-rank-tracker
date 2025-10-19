@@ -204,6 +204,36 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/rank", async (req, res) => {
+    try {
+      const { asin, keyword, marketplace = "amazon.com", maxPages = 3 } = req.body;
+
+      if (!asin || !keyword) {
+        res.status(400).json({ message: "asin and keyword are required" });
+        return;
+      }
+
+      const { checkKeywordRank } = await import("./services/rankChecker");
+      const { position, pagesScanned } = await checkKeywordRank({
+        asin,
+        keyword,
+        domain: marketplace,
+        maxPages,
+      });
+
+      res.json({
+        asin,
+        keyword,
+        marketplace,
+        position,
+        pagesScanned,
+      });
+    } catch (error) {
+      console.error("Error checking rank via Playwright:", error);
+      res.status(500).json({ message: "Failed to check rank" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }

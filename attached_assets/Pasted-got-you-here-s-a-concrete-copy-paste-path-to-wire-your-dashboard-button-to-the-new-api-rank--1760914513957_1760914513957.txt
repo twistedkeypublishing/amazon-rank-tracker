@@ -1,0 +1,222 @@
+got you — here’s a concrete, copy-paste path to **wire your dashboard button to the new `/api/rank` endpoint**. I’ll assume your frontend is React (Vite) and your server is Express on the same origin (so no CORS issues).
+
+---
+
+# 1) Add a tiny client for the endpoint
+
+Create `src/lib/rankApi.ts`:
+
+```ts
+// src/lib/rankApi.ts
+export type RankResponse = {
+  asin: string;
+  keyword: string;
+  marketplace: string;
+  position: number | null;
+  pagesScanned: number;
+};
+
+export async function getRank(
+  asin: string,
+  keyword: string,
+  marketplace = "amazon.com",
+  maxPages = 3
+): Promise<RankResponse> {
+  const res = await fetch("/api/rank", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ asin, keyword, marketplace, maxPages }),
+  });
+  if (!res.ok) throw new Error(`Rank API failed: ${res.status}`);
+  return res.json();
+}
+```
+
+---
+
+# 2) Wire the “Check All Ranks Now” button
+
+Find the React page that renders your dashboard header and the **“Check All Ranks Now”** button (often something like `src/pages/Dashboard.tsx` or `src/pages/Keywords.tsx`).
+Replace that button with this version and add the handler below.
+
+```tsx
+// src/pages/Dashboard.tsx (or wherever the button + table is)
+import React from "react";
+import { getRank, RankResponse } from "@/lib/rankApi";
+
+// Example types — adjust if you already have your own
+type Keyword = { id: string; text: string };
+type StateRanks = Record<string, Record<string, RankResponse | { position: null } | undefined>>;
+// shape: ranks[keyword][asin] -> RankResponse
+
+export default function Dashboard() {
+  // You probably already have these from your app’s state or DB
+  const [keywords, setKeywords] = React.useState<Keyword[]>([
+    // e.g. loaded elsewhere; keeping one example here
+    // { id: "k1", text: "kids biography" },
+  ]);
+
+  // ASINs shown as table columns
+  const [asins, setAsins] = React.useState<string[]>([
+    // e.g. ["B08N5WRWNW", "B07RGP5Q2Z", "B09C5RG7Z1"]
+  ]);
+
+  const [marketplace, setMarketplace] = React.useState("amazon.com");
+
+  // ranks[keywordText][asin] -> RankResponse
+  const [ranks, setRanks] = React.useState<StateRanks>({});
+  const [checking, setChecking] = React.useState(false);
+
+  async function handleCheckAllRanks() {
+    if (!keywords.length || !asins.length) return;
+    setChecking(true);
+
+    // produce a shallow copy we can mutate, then set once
+    const next: StateRanks = { ...ranks };
+    for (const kw of keywords) {
+      next[kw.text] = next[kw.text] || {};
+      for (const asin of asins) {
+        try {
+          const data = await getRank(asin, kw.text, marketplace, 3);
+          next[kw.text][asin] = data;
+        } catch (e) {
+          // mark as not ranked / error
+          next[kw.text][asin] = { asin, keyword: kw.text, marketplace, position: null, pagesScanned: 0 } as any;
+          console.error("Rank check failed", e);
+        }
+        setRanks({ ...next }); // update incrementally so the UI feels live
+      }
+    }
+    setChecking(false);
+  }
+
+  return (
+    <div className="p-6 space-y-6">
+      <div className="flex items-center gap-3">
+        <button
+          onClick={handleCheckAllRanks}
+          disabled={checking || !keywords.length || !asins.length}
+          className="px-4 py-2 rounded-md bg-blue-600 text-white disabled:opacity-50"
+        >
+          {checking ? "Checking…" : "Check All Ranks Now"}
+        </button>
+
+        {/* Optional: marketplace selector */}
+        <select
+          value={marketplace}
+          onChange={(e) => setMarketplace(e.target.value)}
+          className="border rounded px-2 py-1"
+        >
+          <option value="amazon.com">amazon.com</option>
+          <option value="amazon.co.uk">amazon.co.uk</option>
+          <option value="amazon.ca">amazon.ca</option>
+          {/* add others as needed */}
+        </select>
+      </div>
+
+      {/* your existing cards go here (Totals, Average Rank, etc.) */}
+
+      {/* === Tracked Keywords table (simplified example) === */}
+      <div className="overflow-x-auto rounded-lg border">
+        <table className="min-w-full text-sm">
+          <thead>
+            <tr className="bg-gray-50">
+              <th className="p-3 text-left">Keyword</th>
+              {asins.map((a) => (
+                <th key={a} className="p-3 text-left">{a}</th>
+              ))}
+              <th className="p-3 text-left">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {keywords.map((kw) => (
+              <tr key={kw.id} className="border-t">
+                <td className="p-3">{kw.text}</td>
+                {asins.map((a) => {
+                  const cell = ranks[kw.text]?.[a];
+                  const pos = (cell as RankResponse)?.position ?? null;
+                  return (
+                    <td key={a} className="p-3">
+                      {pos === null ? (
+                        <span className="text-gray-500">— Not Ranked</span>
+                      ) : (
+                        <span>#{pos}</span>
+                      )}
+                    </td>
+                  );
+                })}
+                <td className="p-3">
+                  <button
+                    onClick={async () => {
+                      // Refresh just this row, all ASIN columns
+                      const next = { ...ranks, [kw.text]: { ...(ranks[kw.text] || {}) } };
+                      for (const a of asins) {
+                        try {
+                          next[kw.text][a] = await getRank(a, kw.text, marketplace, 3);
+                        } catch {
+                          next[kw.text][a] = { asin: a, keyword: kw.text, marketplace, position: null, pagesScanned: 0 } as any;
+                        }
+                        setRanks({ ...next });
+                      }
+                    }}
+                    className="text-blue-600 underline"
+                  >
+                    Refresh row
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {!keywords.length && (
+              <tr>
+                <td className="p-3 text-gray-500" colSpan={asins.length + 2}>
+                  Add keywords and ASINs to begin tracking.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+```
+
+> Notes
+> • Use **your app’s real keyword/ASIN state** (I stubbed arrays so this compiles).
+> • The `getRank` call hits `/api/rank` (the Express route you added earlier).
+> • The table reads `ranks[keywordText][asin]` and shows either `#<position>` or “Not Ranked”.
+> • The “Refresh row” action re-checks just one keyword across all ASIN columns.
+
+---
+
+# 3) Hook a per-cell “refresh” (small button in each cell)
+
+If your table already renders a refresh icon per cell, wire it like this:
+
+```tsx
+<button
+  title="Refresh cell"
+  onClick={async () => {
+    const data = await getRank(asin, kw.text, marketplace, 3);
+    setRanks(prev => ({
+      ...prev,
+      [kw.text]: { ...(prev[kw.text] || {}), [asin]: data }
+    }));
+  })}
+  className="text-xs underline"
+>
+  ↻
+</button>
+```
+
+---
+
+# 4) Common gotchas
+
+* If clicking the button does nothing, check your **browser DevTools → Network**. The call to `/api/rank` must be **200 OK**; otherwise check server logs for the route registration.
+* If you see “Playwright cannot find Chromium”, run `npx playwright install chromium` once in the console.
+* If your state comes from a store (Redux/Zustand), adapt the snippets to use your store instead of local component `useState`.
+
+---
+
+Want me to tailor the snippet to your exact file (e.g., `src/pages/Dashboard.tsx` + your table component name)? If you paste the top ~50 lines of the file where the button lives, I’ll drop in a diff you can paste directly.
