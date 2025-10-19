@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Search } from "lucide-react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { Search, RefreshCw } from "lucide-react";
 import { StatsCards } from "@/components/stats-cards";
 import { KeywordTable } from "@/components/keyword-table";
 import { AddKeywordDialog } from "@/components/add-keyword-dialog";
@@ -8,16 +8,41 @@ import { EmptyState } from "@/components/empty-state";
 import { LoadingSkeleton } from "@/components/loading-skeleton";
 import { RankHistoryDialog } from "@/components/rank-history-dialog";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { useToast } from "@/hooks/use-toast";
+import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Keyword } from "@shared/schema";
 
 export default function Dashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedKeyword, setSelectedKeyword] = useState<Keyword | null>(null);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
+  const { toast } = useToast();
 
   const { data: keywords, isLoading } = useQuery<Keyword[]>({
     queryKey: ["/api/keywords"],
+  });
+
+  const checkAllRanksMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/check-all-ranks");
+      return response.json();
+    },
+    onSuccess: (data: any) => {
+      queryClient.invalidateQueries({ queryKey: ["/api/keywords"] });
+      toast({
+        title: "Rank Check Complete",
+        description: `Updated ${data.success} keywords successfully${data.failed > 0 ? `, ${data.failed} failed` : ""}`,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to check ranks. Please try again.",
+        variant: "destructive",
+      });
+    },
   });
 
   const filteredKeywords = keywords?.filter(
@@ -63,6 +88,18 @@ export default function Dashboard() {
             <EmptyState />
           ) : (
             <>
+              <div className="flex items-center justify-between gap-4">
+                <Button
+                  onClick={() => checkAllRanksMutation.mutate()}
+                  disabled={checkAllRanksMutation.isPending}
+                  data-testid="button-check-all-ranks"
+                  variant="outline"
+                >
+                  <RefreshCw className={`h-4 w-4 mr-2 ${checkAllRanksMutation.isPending ? 'animate-spin' : ''}`} />
+                  {checkAllRanksMutation.isPending ? "Checking..." : "Check All Ranks Now"}
+                </Button>
+              </div>
+
               <StatsCards keywords={keywords} />
 
               <Card>

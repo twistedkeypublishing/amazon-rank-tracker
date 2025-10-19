@@ -128,6 +128,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.post("/api/check-all-ranks", async (_req, res) => {
+    try {
+      const { runRankCheckJob } = await import("./scheduler");
+      const result = await runRankCheckJob();
+      res.json({
+        message: "Rank check completed",
+        ...result,
+      });
+    } catch (error) {
+      console.error("Error running rank check job:", error);
+      res.status(500).json({ message: "Failed to run rank check job" });
+    }
+  });
+
   const httpServer = createServer(app);
   return httpServer;
 }
