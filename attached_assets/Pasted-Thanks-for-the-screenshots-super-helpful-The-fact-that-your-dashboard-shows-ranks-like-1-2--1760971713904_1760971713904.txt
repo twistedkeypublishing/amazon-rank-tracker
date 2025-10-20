@@ -1,0 +1,175 @@
+Thanks for the screenshots—super helpful. The fact that your dashboard shows ranks like **#1 / #2** while the external checker says “Not in top 300” means our scraper is counting the wrong things.
+
+Here are the 3 most common causes (and how to fix them), plus copy-paste patches.
+
+---
+
+## The likely causes
+
+1. **Wrong department**
+   We must search the *same index* you check in the browser:
+
+* Books (print): `i=stripbooks`
+* Kindle Store (ebooks): `i=digital-text`
+  If we search “All Departments,” we’ll often get totally different results.
+
+2. **Counting non-organic modules**
+   Amazon mixes in Sponsored ads, editorial modules, carousels, “More results,” KU rows, etc. If we don’t filter them out, position math is wrong.
+
+3. **Position math / pagination**
+   If the code resets the index per page or counts empty cards (`data-asin=""`), it’ll report inflated ranks.
+
+---
+
+## Drop-in fixes (Playwright)
+
+### A) Lock to the correct department (Books or Kindle)
+
+Add a `department` option and map it to the right index.
+
+```ts
+// services/rankChecker.ts
+type Dept = "books" | "kindle";
+const INDEX = { books: "stripbooks", kindle: "digital-text" } as const;
+```
+
+When building the URL:
+
+```ts
+const q = encodeURIComponent(keyword.trim());
+const url = `https://www.${domain}/s?k=${q}&i=${INDEX[department]}&language=en_US&page=${p}`;
+```
+
+### B) Load the full page and **only** count organic results
+
+This filters out ads/modules and ignores empty ASINs. It also scrolls to trigger lazy-loaded rows.
+
+```ts
+await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+// Scroll to load lazy content
+await page.evaluate(async () => {
+  const delay = (ms:number)=>new Promise(r=>setTimeout(r,ms));
+  let last = 0;
+  for (let i = 0; i < 6; i++) {
+    window.scrollTo(0, document.body.scrollHeight);
+    await delay(500);
+    const h = document.body.scrollHeight;
+    if (h === last) break;
+    last = h;
+  }
+});
+
+// Get only true organic result cards
+const items = await page.$$eval(
+  '[data-component-type="s-search-result"][data-asin]',
+  nodes => nodes.map(n => {
+    const asin = n.getAttribute('data-asin') || "";
+    const isSponsored = !!(n.querySelector('span[aria-label="Sponsored"]') ||
+                           n.textContent?.toLowerCase().includes("sponsored"));
+    const hidden = n.getAttribute('aria-hidden') === 'true';
+    return { asin, isSponsored, hidden };
+  })
+);
+
+// keep visible, organic, non-empty
+const organic = items.filter(i => i.asin && !i.isSponsored && !i.hidden);
+```
+
+### C) Correct position counting across pages
+
+Increment **only** for organic results.
+
+```ts
+let position = 0;
+for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+  // ... build url & organic list as above ...
+
+  for (const r of organic) {
+    position += 1;
+    if (r.asin === targetAsin) {
+      return { position, pagesScanned: pageNum };
+    }
+  }
+  if (pageNum < maxPages) await page.waitForTimeout(delayMs);
+}
+return { position: null, pagesScanned: maxPages };
+```
+
+### D) Double-check edition ASIN vs department
+
+Paperback vs Kindle editions often have **different ASINs**. If you search the Kindle Store with a **paperback ASIN**, you’ll never find it. Make sure each column ASIN matches the edition for the selected department.
+
+---
+
+## Add a quick **debug endpoint** (see what we’re counting)
+
+This lets you compare our “organic list” with what you see in the browser.
+
+```ts
+// routes/debugSerp.ts
+import { Router } from "express";
+import { chromium } from "playwright";
+const router = Router();
+
+router.get("/debug/serp", async (req, res) => {
+  const { keyword, marketplace = "amazon.com", department = "books", page = "1" } = req.query as any;
+  const index = department === "kindle" ? "digital-text" : "stripbooks";
+
+  const browser = await chromium.launch({ headless: true });
+  const ctx = await browser.newContext({ locale: "en-US" });
+  const p = await ctx.newPage();
+
+  const q = encodeURIComponent((keyword || "").trim());
+  const url = `https://www.${marketplace}/s?k=${q}&i=${index}&language=en_US&page=${page}`;
+  await p.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await p.evaluate(async () => {
+    const pause=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+    for (let i=0;i<6;i++){ window.scrollTo(0,document.body.scrollHeight); await pause(400); }
+  });
+
+  const rows = await p.$$eval('[data-component-type="s-search-result"][data-asin]', nodes =>
+    nodes.map(n => {
+      const asin = n.getAttribute('data-asin') || "";
+      const sponsored = !!(n.querySelector('span[aria-label="Sponsored"]') ||
+                           n.textContent?.toLowerCase().includes("sponsored"));
+      const title = n.querySelector('h2 a span')?.textContent?.trim() || "";
+      const hidden = n.getAttribute('aria-hidden') === 'true';
+      return { asin, title, sponsored, hidden };
+    })
+  );
+
+  await browser.close();
+  res.json({
+    url,
+    organic: rows.filter(r => r.asin && !r.sponsored && !r.hidden).slice(0, 80)
+  });
+});
+
+export default router;
+```
+
+Register it (e.g., `app.use("/api", debugSerpRoutes)`), then open:
+
+```
+/api/debug/serp?keyword=kids%20scifi%20books&department=books
+```
+
+You’ll see exactly which ASINs (and titles) we count and in what order.
+
+---
+
+## Quick checklist to align results
+
+* Choose **department** explicitly (Books vs Kindle Store).
+* Use the **edition’s ASIN** that matches that department.
+* Filter out **Sponsored**/**modules** and **empty** ASINs.
+* Count only **organic** cards.
+* Scroll to trigger **lazy-loaded** results before extracting.
+
+---
+
+If you share **one keyword + the exact ASIN + department** that’s still wrong, I’ll give you:
+
+1. the exact SERP URL to open, and
+2. a tiny patch tailored to that pair (so your app and your manual check match).

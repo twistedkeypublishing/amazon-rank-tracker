@@ -272,8 +272,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const data = await p.$$eval('[data-component-type="s-search-result"][data-asin]', (nodes) =>
         nodes.map((n) => ({
-          asin: n.getAttribute("data-asin"),
-          sponsored: !!(n.querySelector('span[aria-label="Sponsored"], span:has-text("Sponsored")')),
+          asin: n.getAttribute("data-asin") || "",
+          sponsored: !!(
+            n.querySelector('span[aria-label="Sponsored"]') ||
+            n.textContent?.toLowerCase().includes("sponsored")
+          ),
+          hidden: n.getAttribute("aria-hidden") === "true",
           title: n.querySelector("h2 a span")?.textContent?.trim() || "",
         }))
       );
@@ -281,7 +285,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await browser.close();
       res.json({
         url,
-        organic: data.filter((d) => d.asin && !d.sponsored).slice(0, 60),
+        organic: data.filter((d) => d.asin && !d.sponsored && !d.hidden).slice(0, 80),
       });
     } catch (error) {
       console.error("Error in debug SERP endpoint:", error);

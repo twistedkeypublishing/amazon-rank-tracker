@@ -60,21 +60,27 @@ export async function checkKeywordRank({
         }
       });
 
-      // Get only organic search result cards (not sponsored)
-      const cards = await page.$$('[data-component-type="s-search-result"][data-asin]');
-      
-      const items = await Promise.all(
-        cards.map(async (card) => {
-          const cardAsin = await card.getAttribute("data-asin");
-          // Check if this is a sponsored result
-          const sponsoredBadge = await card.$('span[aria-label="Sponsored"], span:has-text("Sponsored")');
-          const isSponsored = sponsoredBadge !== null;
-          return { asin: cardAsin, isSponsored };
+      // Get only organic search result cards (not sponsored, not hidden)
+      const items = await page.$$eval(
+        '[data-component-type="s-search-result"][data-asin]',
+        (nodes) => nodes.map((n) => {
+          const asin = n.getAttribute("data-asin") || "";
+          // Check for sponsored badge
+          const hasSponsoredBadge = !!(
+            n.querySelector('span[aria-label="Sponsored"]') ||
+            n.querySelector('span:has-text("Sponsored")')
+          );
+          // Check if text content contains "sponsored" (case-insensitive)
+          const textContainsSponsored = n.textContent?.toLowerCase().includes("sponsored") || false;
+          const isSponsored = hasSponsoredBadge || textContainsSponsored;
+          // Check if hidden
+          const isHidden = n.getAttribute("aria-hidden") === "true";
+          return { asin, isSponsored, isHidden };
         })
       );
 
-      // Filter to only organic results with valid ASINs
-      const organicResults = items.filter((item) => item.asin && !item.isSponsored);
+      // Filter to only visible, organic results with valid ASINs
+      const organicResults = items.filter((item) => item.asin && !item.isSponsored && !item.isHidden);
 
       // Count positions in organic results only
       for (const result of organicResults) {

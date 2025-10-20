@@ -25,7 +25,10 @@ The application is built with a React 18 frontend (TypeScript, Wouter, Tailwind 
   - Cheerio-based scraper for basic rank checks with development mode fallback
   - Playwright browser automation (server/services/rankChecker.ts) for production-grade accuracy
   - Supports both Books (`i=stripbooks`) and Kindle Store (`i=digital-text`) departments
-  - Filters sponsored ads, handles lazy loading, returns position + page number
+  - **Advanced filtering**: Excludes sponsored ads (badge + text scan), hidden elements (aria-hidden), empty ASINs
+  - Handles lazy loading with automatic scrolling (6 iterations, 500ms delay)
+  - Returns position + page number for accurate rank tracking
+  - Correct position math: only counts visible organic results across all pages
 - **Advanced Rank API**: POST /api/rank endpoint with department selection, marketplace support, and debug endpoint (/api/debug/serp)
 - **Automated Rank Checking**: `node-cron` schedules daily rank checks at 2:00 AM, with a manual trigger option. Batch processing handles all keywords/products.
 - **Bulk Operations**: Supports bulk import of keywords and ASINs via text paste or CSV upload with client-side parsing and validation.
