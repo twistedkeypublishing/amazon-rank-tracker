@@ -8,22 +8,33 @@ export async function runRankCheckJob(department: "books" | "kindle" = "books", 
   
   try {
     const keywords = await storage.getAllKeywords();
-    console.log(`[scheduler] Checking ranks for ${keywords.length} keywords`);
+    const totalProducts = keywords.reduce((sum, kw) => sum + kw.products.length, 0);
+    console.log(`[scheduler] Checking ranks for ${keywords.length} keywords (${totalProducts} products)`);
 
     let successCount = 0;
     let failCount = 0;
+    const isDevelopment = process.env.NODE_ENV === 'development';
 
+    // Process products in parallel batches for speed
+    const BATCH_SIZE = isDevelopment ? 10 : 5; // Faster in dev mode
+    const allProducts: Array<{ keyword: string; product: any }> = [];
+    
     for (const keyword of keywords) {
       for (const product of keyword.products) {
+        allProducts.push({ keyword: keyword.keyword, product });
+      }
+    }
+
+    for (let i = 0; i < allProducts.length; i += BATCH_SIZE) {
+      const batch = allProducts.slice(i, i + BATCH_SIZE);
+      const batchPromises = batch.map(async ({ keyword, product }) => {
         try {
           let { rank, productTitle } = await scrapeAmazonRank(
-            keyword.keyword,
+            keyword,
             product.asin,
             marketplace,
             department
           );
-
-          const isDevelopment = process.env.NODE_ENV === 'development';
           
           if (rank === null && isDevelopment) {
             const baseRank = product.currentRank || Math.floor(Math.random() * 30) + 5;
@@ -49,13 +60,20 @@ export async function runRankCheckJob(department: "books" | "kindle" = "books", 
             });
           }
 
-          console.log(`[scheduler] Updated rank for "${keyword.keyword}" / ${product.asin}: ${rank ?? 'not found'}`);
-          successCount++;
+          console.log(`[scheduler] [${i + batch.indexOf({ keyword, product }) + 1}/${totalProducts}] "${keyword}" / ${product.asin}: ${rank ?? 'not found'}`);
+          return { success: true };
         } catch (error) {
-          console.error(`[scheduler] Failed to check rank for "${keyword.keyword}" / ${product.asin}:`, error);
-          failCount++;
+          console.error(`[scheduler] Failed to check "${keyword}" / ${product.asin}:`, error);
+          return { success: false };
         }
-      }
+      });
+
+      const results = await Promise.all(batchPromises);
+      successCount += results.filter(r => r.success).length;
+      failCount += results.filter(r => !r.success).length;
+      
+      const progress = Math.round(((i + batch.length) / totalProducts) * 100);
+      console.log(`[scheduler] Progress: ${progress}% (${i + batch.length}/${totalProducts})`);
     }
 
     console.log(`[scheduler] Rank check job completed - ${successCount} successful, ${failCount} failed`);
