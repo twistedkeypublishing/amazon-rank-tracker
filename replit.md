@@ -12,6 +12,24 @@ This project is a professional web application designed for Amazon sellers and m
 ## System Architecture
 The application is built with a React 18 frontend (TypeScript, Wouter, Tailwind CSS, Shadcn UI, TanStack React Query, React Hook Form, Zod, Recharts) and an Express.js backend (PostgreSQL, Drizzle ORM, Zod, node-cron).
 
+## Development Mode Behavior
+**Important**: Playwright requires production deployment (missing browser dependencies in Replit dev environment).
+
+**In Development Mode:**
+- Amazon scraping returns 503 errors (rate limiting)
+- System automatically generates **mock data** with:
+  - Product titles: "Sample Product for {ASIN}"
+  - Ranks: Small random variations from previous rank (±5 positions)
+  - Simulates realistic rank fluctuations for UI testing
+
+**In Production Mode:**
+- Uses real Playwright-based scraping
+- Returns actual Amazon search rankings
+- Filters sponsored ads and hidden elements
+- Provides accurate position + page number
+
+**To verify real data:** Check for "Sample Product" labels in the dashboard. If present, the app is using mock data (development mode).
+
 **UI/UX Decisions:**
 - **Color Scheme**: Professional blue as primary, green for success, red for destructive actions.
 - **Typography**: Inter font for readability, bold headings, tabular numbers.

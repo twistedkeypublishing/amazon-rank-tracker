@@ -154,8 +154,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.post("/api/check-all-ranks", async (req, res) => {
     try {
       const { department = "books", marketplace = "amazon.com" } = req.body || {};
+      
+      // Debug logging
+      console.log("[/api/check-all-ranks] params:", { department, marketplace });
+      
       const { runRankCheckJob } = await import("./scheduler");
       const result = await runRankCheckJob(department as "books" | "kindle", marketplace);
+      
+      console.log("[/api/check-all-ranks] completed:", result);
+      
       res.json({
         message: "Rank check completed",
         ...result,
@@ -212,6 +219,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const { asin, keyword, marketplace = "amazon.com", maxPages = 3, department = "books" } = req.body;
 
+      // Debug logging as recommended in guide
+      console.log("[/api/rank] params:", { asin, keyword, marketplace, department, maxPages });
+
       if (!asin || !keyword) {
         res.status(400).json({ message: "asin and keyword are required" });
         return;
@@ -225,6 +235,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         maxPages,
         department: department as "books" | "kindle",
       });
+
+      // Log the result
+      console.log("[/api/rank] result:", { asin, keyword, position, pageNumber, department });
 
       res.json({
         asin,

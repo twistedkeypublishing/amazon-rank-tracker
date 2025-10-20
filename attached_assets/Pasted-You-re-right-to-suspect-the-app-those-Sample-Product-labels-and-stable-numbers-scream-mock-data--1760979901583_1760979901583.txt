@@ -1,0 +1,177 @@
+You’re right to suspect the app—those “Sample Product” labels and stable numbers scream **mock data** or a mismatch in what the UI is sending vs. what the scraper is doing.
+
+Here’s how to pinpoint (and fix) it fast—no guesswork. Do these in order:
+
+---
+
+## 1) Confirm the UI is actually asking for **Kindle Store**
+
+Open the browser devtools on your dashboard → Network tab → click **Check All Ranks** once → click the request to `/api/rank`.
+
+You should see a JSON body like:
+
+```json
+{ "asin":"<your-asin>", "keyword":"kids scifi books", "marketplace":"amazon.com", "department":"kindle", "maxPages":3 }
+```
+
+### If you **don’t** see `"department":"kindle"`:
+
+* Your UI isn’t passing the department value. Wire it through where you call `fetch("/api/rank", …)` so it includes `department`.
+
+---
+
+## 2) Make the server tell you exactly what it’s checking
+
+Add temporary logging in your Express route (the one that handles `/api/rank`):
+
+```ts
+// routes/rank.ts
+router.post("/rank", async (req, res) => {
+  const { asin, keyword, marketplace, department, maxPages } = req.body || {};
+  console.log("[/api/rank] params:", { asin, keyword, marketplace, department, maxPages });
+
+  const result = await checkKeywordRank({
+    asin,
+    keyword,
+    domain: marketplace || "amazon.com",
+    department: (department === "kindle" ? "kindle" : "books"),
+    maxPages: maxPages || 3,
+  });
+
+  console.log("[/api/rank] result:", { asin, keyword, ...result });
+  res.json({ asin, keyword, marketplace, department, ...result });
+});
+```
+
+Now, when you click **Check All Ranks**, your **Replit Console** will show:
+
+* the exact params received
+* and the result returned
+
+If the server logs say `department: "books"` while your UI said “Kindle Store,” the wiring is the problem (fix step #1).
+
+---
+
+## 3) Verify the scraper’s SERP *really* matches Kindle (or Books)
+
+Add this **debug endpoint** once (copy–paste) so you can see what the scraper is counting:
+
+```ts
+// routes/debugSerp.ts
+import { Router } from "express";
+import { chromium } from "playwright";
+const router = Router();
+
+router.get("/debug/serp", async (req, res) => {
+  const { keyword, marketplace = "amazon.com", department = "books", page = "1" } = req.query as any;
+  const index = department === "kindle" ? "digital-text" : "stripbooks";
+  const browser = await chromium.launch({ headless: true });
+  const ctx = await browser.newContext({ locale: "en-US" });
+  const p = await ctx.newPage();
+
+  const q = encodeURIComponent((keyword || "").trim());
+  const url = `https://www.${marketplace}/s?k=${q}&i=${index}&language=en_US&page=${page}`;
+  await p.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 });
+  await p.evaluate(async () => {
+    const pause=(ms:number)=>new Promise(r=>setTimeout(r,ms));
+    for (let i=0;i<6;i++){ window.scrollTo(0,document.body.scrollHeight); await pause(400); }
+  });
+
+  const rows = await p.$$eval('[data-component-type="s-search-result"][data-asin]', nodes =>
+    nodes.map(n => {
+      const asin = n.getAttribute('data-asin') || "";
+      const sponsored = !!(n.querySelector('span[aria-label="Sponsored"]') ||
+                           n.textContent?.toLowerCase().includes("sponsored"));
+      const title = n.querySelector('h2 a span')?.textContent?.trim() || "";
+      const hidden = n.getAttribute('aria-hidden') === 'true';
+      return { asin, title, sponsored, hidden };
+    })
+  );
+
+  await browser.close();
+  res.json({
+    url,
+    organic: rows.filter(r => r.asin && !r.sponsored && !r.hidden).slice(0, 60)
+  });
+});
+
+export default router;
+```
+
+Register it once:
+
+```ts
+import debugSerpRoutes from "./routes/debugSerp";
+app.use("/api", debugSerpRoutes);
+```
+
+Then open in your browser:
+
+```
+/api/debug/serp?keyword=kids%20scifi%20books&marketplace=amazon.com&department=kindle
+```
+
+You’ll get back the **exact URL** used and the **ordered organic ASINs + titles**. Compare with Amazon in a private/incognito window. If your ASIN isn’t in that list, the scraper won’t ever report it on that page—so the “#1, #2” you see in the UI are coming from mock/cached data (next step).
+
+---
+
+## 4) Kill any **mock data** paths
+
+Search your repo for anything like:
+
+* `mock`, `seed`, `sample`, `fake`, `randomRank`, `generateRank`, `demo`
+* `Sample Product` (that label in your screenshot is a tell)
+* a file that fakes rank changes for the dashboard cards
+
+Remove/disable those paths so the UI only displays what `/api/rank` returns.
+
+Common places:
+`src/utils/*`, `server/services/*`, `seed.ts`, `fixtures/*`, `demo/*`, or a “scheduler” that writes random numbers.
+
+---
+
+## 5) Make sure you’re using the **correct ASIN for the department**
+
+Kindle editions often have a **different ASIN** than paperback/hardcover. If the column holds the paperback ASIN and you’re checking **Kindle Store**, you’ll never find it. Use the **Kindle** ASIN for Kindle ranks and the **print** ASIN for Books.
+
+---
+
+## 6) Final extraction rule (copy into your scraper)
+
+This avoids overcounting ads/modules:
+
+```ts
+const items = await page.$$eval(
+  '[data-component-type="s-search-result"][data-asin]',
+  nodes => nodes.map(n => {
+    const asin = n.getAttribute('data-asin') || "";
+    const sponsored = !!(n.querySelector('span[aria-label="Sponsored"]') ||
+                         n.textContent?.toLowerCase().includes("sponsored"));
+    const hidden = n.getAttribute('aria-hidden') === 'true';
+    return { asin, sponsored, hidden };
+  })
+);
+const organic = items.filter(i => i.asin && !i.sponsored && !i.hidden);
+
+let position = 0;
+for (const r of organic) {
+  position += 1;
+  if (r.asin === targetAsin) return { position, pagesScanned: pageNum };
+}
+```
+
+---
+
+### If you want me to pinpoint it from your Replit:
+
+I don’t need full access—just paste:
+
+1. The **request body** you see in DevTools for one `/api/rank` call, and
+2. The **server console** lines printed by the logging in step #2 for that same call.
+
+With those two tiny snippets, I can tell you exactly whether it’s:
+
+* UI not sending `department`,
+* server ignoring it,
+* mock data overriding results, or
+* a scraper extraction edge case.
